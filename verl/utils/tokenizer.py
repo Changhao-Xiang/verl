@@ -114,7 +114,10 @@ def build_multimodal_processor_inputs(
     This keeps the existing VL flow intact while extending it with audio-aware
     paths for processors that accept audio inputs.
     """
-    processor_kwargs = dict(mm_processor_kwargs or {})
+    from verl.utils.py_functional import convert_to_regular_types
+
+    # Transformers 5 validates nested processor fields as plain Python types.
+    processor_kwargs = dict(convert_to_regular_types(mm_processor_kwargs or {}))
     if audio is not None and "sampling_rate" not in processor_kwargs:
         sampling_rate = getattr(getattr(processor, "feature_extractor", None), "sampling_rate", None)
         if sampling_rate is not None:

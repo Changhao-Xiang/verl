@@ -647,6 +647,11 @@ class FSDPEngine(BaseEngine):
                         scaler.scale(loss).backward()
                     else:
                         loss.backward()
+                    if os.environ.get("VL_OPD_STUDENT_TOP16") == "1":
+                        # Training outputs are unused by the trainer. In
+                        # particular, do not retain an unused sampled-token
+                        # autograd graph across all accumulation micro-batches.
+                        meta_info.pop("model_output", None)
 
             output_lst.append(meta_info)
 
@@ -933,6 +938,11 @@ class FSDPEngineWithLMHead(FSDPEngine):
         assert pad_mode == DatasetPadMode.NO_PADDING, f"pad_mode {pad_mode} not supported"
 
         multi_modal_inputs = extract_multi_modal_inputs(micro_batch.get("multi_modal_inputs", []))
+        if os.getenv("VERL_VQA_TRACE_IMAGES") == "1":
+            pixels = multi_modal_inputs.get("pixel_values")
+            grid = multi_modal_inputs.get("image_grid_thw")
+            assert pixels is not None and grid is not None and pixels.numel() > 0
+            print(f"VQA_STUDENT_VISION rank={torch.distributed.get_rank()} pixels={tuple(pixels.shape)} grid={grid.tolist()}", flush=True)
         input_ids = micro_batch["input_ids"]
         position_ids = micro_batch["position_ids"]
 
@@ -1196,10 +1206,21 @@ class FSDPEngineWithLMHead(FSDPEngine):
                 logits.div_(temperature.clamp(min=1e-8).to(logits.dtype))
 
                 if calculate_entropy:
-                    if not self.engine_config.entropy_checkpointing:
-                        entropy = verl_F.entropy_from_logits(logits)
+                    # The chunked helper expects (tokens, vocabulary), not padded 3D logits.
+                    if self.engine_config.entropy_from_logits_with_chunking:
+                        entropy_shape = logits.shape[:-1]
+                        entropy_logits = logits.reshape(-1, logits.shape[-1])
+                        entropy_fn = self.compute_entropy_from_logits
                     else:
-                        entropy = torch.utils.checkpoint.checkpoint(verl_F.entropy_from_logits, logits)
+                        entropy_shape = None
+                        entropy_logits = logits
+                        entropy_fn = verl_F.entropy_from_logits
+                    if not self.engine_config.entropy_checkpointing:
+                        entropy = entropy_fn(entropy_logits)
+                    else:
+                        entropy = torch.utils.checkpoint.checkpoint(entropy_fn, entropy_logits)
+                    if entropy_shape is not None:
+                        entropy = entropy.reshape(entropy_shape)
 
                 if calculate_sum_pi_squared:
                     sum_pi_squared = verl_F.calculate_sum_pi_squared_from_logits(logits)
@@ -1211,7 +1232,15 @@ class FSDPEngineWithLMHead(FSDPEngine):
                     logits = torch.nested.narrow(logits, 1, starts, seq_lengths, layout=torch.jagged)
                     logits_rmpad = torch.cat([t for t in logits.unbind()])
                     input_ids_rmpad_rolled = output_args["input_ids_rmpad_rolled"]
-                    log_probs = logprobs_from_logits(logits=logits_rmpad, labels=input_ids_rmpad_rolled)
+                    if os.environ.get("VL_OPD_STUDENT_TOP16") == "1":
+                        from qwen35_student_top16 import logits_outputs
+                        model_output.update(logits_outputs(logits_rmpad, micro_batch, cu_seqlens))
+                        # Sampled-token logp remains a diagnostic; the actual
+                        # update differentiates through all 16 candidate logps.
+                        with torch.no_grad():
+                            log_probs = logprobs_from_logits(logits=logits_rmpad.detach(), labels=input_ids_rmpad_rolled)
+                    else:
+                        log_probs = logprobs_from_logits(logits=logits_rmpad, labels=input_ids_rmpad_rolled)
 
                     # Mirror the use_remove_padding=True branch (see verl#6293).
                     # No Ulysses SP gather here: this branch is the no-SP path

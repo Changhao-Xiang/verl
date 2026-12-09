@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import os
+
 from typing import Any, Optional
 from uuid import uuid4
 
@@ -108,6 +110,10 @@ class AsyncTeacherLLMServerManager:
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Compute teacher log probabilities for a single unpadded sequence."""
         multi_modal_data = multi_modal_data or {}
+        if os.getenv("VERL_VQA_TRACE_IMAGES") == "1":
+            images = multi_modal_data.get("images") or []
+            assert len(images) == 1, "VQA teacher must receive exactly one image"
+            print(f"VQA_TEACHER_IMAGE count={len(images)} sequence_tokens={len(sequence_ids)}", flush=True)
         teacher_key = self._resolve_teacher_key(routing_key)
         teacher_model_config = self.teacher_model_configs[teacher_key]
         client = self.teacher_client[teacher_key]

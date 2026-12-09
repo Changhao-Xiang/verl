@@ -506,6 +506,9 @@ class vLLMHttpServer:
         prompt_ids = qwen2_5_vl_dedup_image_tokens(prompt_ids, self.model_config.processor)
         multi_modal_data = {}
         if image_data is not None:
+            if os.getenv("VERL_VQA_TRACE_IMAGES") == "1":
+                assert len(image_data) == 1, "VQA inference must receive one image"
+                print(f"VQA_INFERENCE_IMAGE model={self.model_config.path} count={len(image_data)}", flush=True)
             multi_modal_data["image"] = image_data
         if video_data is not None:
             multi_modal_data["video"] = video_data
@@ -514,7 +517,9 @@ class vLLMHttpServer:
 
         prompt_kwargs = {"prompt_token_ids": prompt_ids, "multi_modal_data": multi_modal_data}
         if mm_processor_kwargs:
-            prompt_kwargs["mm_processor_kwargs"] = mm_processor_kwargs
+            from verl.utils.py_functional import convert_to_regular_types
+
+            prompt_kwargs["mm_processor_kwargs"] = convert_to_regular_types(mm_processor_kwargs)
         try:
             prompt = TokensPrompt(**prompt_kwargs)
         except TypeError:

@@ -93,6 +93,13 @@ def left_right_2_no_padding(data: TensorDict) -> TensorDict:
         data["teacher_logprobs"] = teacher_logprobs_nested
         data["teacher_ids"] = teacher_ids_nested
 
+    # Experiment-local student-top16 fields are full prediction-position
+    # tensors; unpad them with the same indices as input_ids.
+    for key in ("opd_student_top16_ids", "opd_old_top16_logprobs", "opd_teacher_top16_logprobs"):
+        if key in data and not data[key].is_nested:
+            values = data[key][attention_mask.bool()]
+            data[key] = torch.nested.nested_tensor_from_jagged(values, offsets=cu_seqlens)
+
     return data
 
 

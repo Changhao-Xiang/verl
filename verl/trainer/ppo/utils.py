@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import warnings
+import os
 from enum import Enum
 
 from omegaconf import DictConfig
@@ -76,7 +77,8 @@ def need_reference_policy(
     config: DictConfig,
 ) -> bool:
     """Given the config, do we need ref policy."""
-    return config.algorithm.get("use_kl_in_reward", False) or config.actor_rollout_ref.actor.use_kl_loss
+    return (config.algorithm.get("use_kl_in_reward", False) or config.actor_rollout_ref.actor.use_kl_loss
+            or os.environ.get("VL_OPD_STUDENT_TOP16") == "1")
 
 
 def need_teacher_policy(

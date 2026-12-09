@@ -515,6 +515,14 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
 
             # The ref model does not need to enable MTP; force it to false.
             ref_config.model_config = deepcopy(model_config)
+            if os.environ.get("VL_OPD_STUDENT_TOP16") == "1":
+                ref_model_omega = deepcopy(self.config.model)
+                with open_dict(ref_model_omega):
+                    ref_model_omega.path = os.environ["VL_OPD_TOP16_TEACHER"]
+                    ref_model_omega.hf_config_path = ref_model_omega.path
+                    ref_model_omega.tokenizer_path = ref_model_omega.path
+                ref_config.model_config = omega_conf_to_dataclass(ref_model_omega)
+                print(f"OPD_FIXED_TEACHER rank={self.rank} path={ref_config.model_config.path}", flush=True)
             ref_config.model_config.mtp = MtpConfig(enable=False)
 
             # construct TrainingWorkerConfig
@@ -576,7 +584,10 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
             else:
                 assert self.config.rollout.log_prob_micro_batch_size_per_gpu is not None
                 assert self.config.actor.ppo_micro_batch_size_per_gpu is not None
-            if self.distillation_enabled:
+            if os.environ.get("VL_OPD_STUDENT_TOP16") == "1":
+                from qwen35_student_top16 import loss_fn
+                self.loss_fn = partial(loss_fn, config=actor_config)
+            elif self.distillation_enabled:
                 self.loss_fn = partial(
                     distillation_ppo_loss, config=actor_config, distillation_config=distillation_config
                 )
@@ -635,8 +646,27 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
     @DistProfiler.annotate(color="olive", role="ref_compute_log_prob")
     @_with_routing_replay_flag(enabled=False)
     def compute_ref_log_prob(self, data: TensorDict) -> TensorDict:
+        if os.environ.get("VL_OPD_STUDENT_TOP16") == "1":
+            from qwen35_student_top16 import teacher_fingerprint
+            assert self.ref.engine.optimizer is None, 'Teacher must have no optimizer'
+            before = teacher_fingerprint(self.ref.engine.module)
+            expected = getattr(self, "_opd_teacher_fingerprint", before)
+            assert before == expected, 'Fixed teacher weights changed between updates'
+            self._opd_teacher_fingerprint = before
         output = self.ref.infer_batch(data=data)
+        if os.environ.get("VL_OPD_STUDENT_TOP16") == "1":
+            assert teacher_fingerprint(self.ref.engine.module) == self._opd_teacher_fingerprint
+            print(f"OPD_TEACHER_UNCHANGED rank={self.rank} fingerprint={self._opd_teacher_fingerprint}", flush=True)
         return output.cpu() if output is not None else None
+
+    @register(dispatch_mode=Dispatch.ONE_TO_ALL)
+    def verify_fixed_opd_teacher(self):
+        from qwen35_student_top16 import enabled, teacher_fingerprint
+        assert enabled() and hasattr(self, "ref")
+        assert self.ref.engine.optimizer is None
+        actual = teacher_fingerprint(self.ref.engine.module)
+        assert actual == self._opd_teacher_fingerprint, 'Teacher changed after student update'
+        return {"rank": self.rank, "teacher_unchanged": True, "fingerprint": actual}
 
     @register(dispatch_mode=make_nd_compute_dataproto_dispatch_fn(mesh_name="actor"))
     @DistProfiler.annotate(color="blue", role="actor_compute_log_prob")
@@ -700,6 +730,13 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
             return
 
         set_expandable_segments(False)
+        # vLLM allocates in a separate process. Release unused training allocator
+        # blocks before asking it to restore weights, not just before KV cache.
+        if os.environ.get("VL_MONITOR_PHASE_LOGS") == "1":
+            print(f"GRPO_MEMORY step={global_steps} pid={os.getpid()} stage=before_cache_release allocated_gib={torch.cuda.memory_allocated()/2**30:.3f} reserved_gib={torch.cuda.memory_reserved()/2**30:.3f} free_gib={torch.cuda.mem_get_info()[0]/2**30:.3f}", flush=True)
+        aggressive_empty_cache(force_sync=True)
+        if os.environ.get("VL_MONITOR_PHASE_LOGS") == "1":
+            print(f"GRPO_MEMORY step={global_steps} pid={os.getpid()} stage=after_cache_release allocated_gib={torch.cuda.memory_allocated()/2**30:.3f} reserved_gib={torch.cuda.memory_reserved()/2**30:.3f} free_gib={torch.cuda.mem_get_info()[0]/2**30:.3f}", flush=True)
         log_gpu_memory_usage("Before resume weights", logger=logger)
 
         # 1. resume rollout memory (weights were released during sleep)

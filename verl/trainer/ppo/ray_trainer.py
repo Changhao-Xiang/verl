@@ -1236,6 +1236,8 @@ class RayPPOTrainer:
         batch_td = left_right_2_no_padding(batch_td)
         # step 3: add meta info
         metadata = {"calculate_entropy": False, "compute_loss": False}
+        if os.environ.get("VL_OPD_STUDENT_TOP16") == "1":
+            metadata["opd_top16_stage"] = "teacher"
         if self.ref_in_actor:
             metadata["no_lora_adapter"] = True
         tu.assign_non_tensor(batch_td, **metadata)
@@ -1248,7 +1250,11 @@ class RayPPOTrainer:
         # step 4. No padding to padding
         log_probs = no_padding_2_padding(log_probs, batch_td)
         # step 5: rebuild a tensordict and convert to dataproto
-        ref_log_prob = tu.get_tensordict({"ref_log_prob": log_probs.float()})
+        ref_outputs = {"ref_log_prob": log_probs.float()}
+        if os.environ.get("VL_OPD_STUDENT_TOP16") == "1":
+            from qwen35_student_top16 import TEACHER, pad_full_prediction_tensor
+            ref_outputs[TEACHER] = pad_full_prediction_tensor(tu.get(output, TEACHER), batch.batch["attention_mask"])
+        ref_log_prob = tu.get_tensordict(ref_outputs)
         ref_log_prob = DataProto.from_tensordict(ref_log_prob)
 
         return ref_log_prob
@@ -1267,6 +1273,8 @@ class RayPPOTrainer:
             calculate_sum_pi_squared=calculate_sum_pi_squared,
             compute_loss=False,
         )
+        if os.environ.get("VL_OPD_STUDENT_TOP16") == "1":
+            tu.assign_non_tensor(batch_td, opd_top16_stage="student_old")
         output = self.actor_rollout_wg.compute_log_prob(batch_td)
         # gather output
         entropy = tu.get(output, "entropy")
@@ -1282,6 +1290,10 @@ class RayPPOTrainer:
             sum_pi_squared = no_padding_2_padding(sum_pi_squared, batch_td)
         # step 5: rebuild a tensordict and convert to dataproto
         result = {"old_log_probs": log_probs.float(), "entropys": entropy.float()}
+        if os.environ.get("VL_OPD_STUDENT_TOP16") == "1":
+            from qwen35_student_top16 import IDS, OLD, pad_full_prediction_tensor
+            for key in (IDS, OLD):
+                result[key] = pad_full_prediction_tensor(tu.get(output, key), batch.batch["attention_mask"])
         if routed_experts is not None:
             result["routed_experts"] = routed_experts
         if sum_pi_squared is not None:
@@ -1289,6 +1301,10 @@ class RayPPOTrainer:
         old_log_prob = tu.get_tensordict(result)
         old_log_prob = DataProto.from_tensordict(old_log_prob)
         return old_log_prob, old_log_prob_mfu
+
+    def _log_monitored_phase(self, phase, timing_raw):
+        if os.environ.get("VL_MONITOR_PHASE_LOGS") == "1":
+            print(f"GRPO_PHASE step={self.global_steps} phase={phase} seconds={timing_raw.get(phase, 0.0):.3f}", flush=True)
 
     def _update_actor(self, batch: DataProto) -> DataProto:
         rollout_config = self.config.actor_rollout_ref.rollout
@@ -1571,6 +1587,8 @@ class RayPPOTrainer:
 
                                 metrics.update(calculate_debug_metrics(batch))
 
+                    self._log_monitored_phase("old_log_prob", timing_raw)
+
                     assert "old_log_probs" in batch.batch, f'"old_log_prob" not in {batch.batch.keys()=}'
 
                     if self.use_reference_policy:
@@ -1578,6 +1596,7 @@ class RayPPOTrainer:
                         with marked_timer(str(Role.RefPolicy), timing_raw, color="olive"):
                             ref_log_prob = self._compute_ref_log_prob(batch)
                             batch = batch.union(ref_log_prob)
+                        self._log_monitored_phase("ref", timing_raw)
 
                     # compute values
                     if self.use_critic:
@@ -1647,6 +1666,7 @@ class RayPPOTrainer:
                         # update actor
                         with marked_timer("update_actor", timing_raw, color="red"):
                             actor_output = self._update_actor(batch)
+                        self._log_monitored_phase("update_actor", timing_raw)
 
                         # Check if the ESI (Elastic Server Instance)/training plan is close to expiration.
                         esi_close_to_expiration = should_save_ckpt_esi(
@@ -1673,6 +1693,12 @@ class RayPPOTrainer:
                         # update weights from trainer to rollout
                         with marked_timer("update_weights", timing_raw, color="red"):
                             self.checkpoint_manager.update_weights(self.global_steps)
+                        if os.environ.get("VL_OPD_STUDENT_TOP16") == "1":
+                            audits = self.ref_policy_wg.verify_fixed_opd_teacher()
+                            assert audits and all(audit["teacher_unchanged"] for audit in audits)
+                            metrics["distillation/teacher_frozen_after_update"] = 1.0
+                            print(f"OPD_TEACHER_VERIFIED step={self.global_steps} ranks={len(audits)}", flush=True)
+                        self._log_monitored_phase("update_weights", timing_raw)
 
                         actor_output_metrics = reduce_metrics(actor_output.meta_info["metrics"])
                         metrics.update(actor_output_metrics)

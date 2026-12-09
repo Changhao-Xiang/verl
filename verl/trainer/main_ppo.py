@@ -309,6 +309,21 @@ class TaskRunner:
             train_sampler=train_sampler,
         )
         # Initialize the workers of the trainer.
+        # A CPU data-filtering pass can take minutes on a shared server. Recheck
+        # the experiment's GPUs immediately before creating GPU worker pools.
+        opd_idle_gate_run = os.environ.get("VL_OPD_IDLE_GATE_RUN_DIR")
+        if opd_idle_gate_run:
+            import subprocess
+            import sys
+
+            assert (is_distillation_enabled(config.get("distillation"))
+                    or os.environ.get("VL_OPD_STUDENT_TOP16") == "1")
+            subprocess.run(
+                [sys.executable,
+                 "/home/zfs01/xiangch/verl/cluster_env/vl-compare/wait_qwen35_idle_gpus.py",
+                 "--run-dir", opd_idle_gate_run],
+                check=True,
+            )
         trainer.init_workers()
 
         # Start the training process.
