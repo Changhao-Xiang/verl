@@ -38,7 +38,7 @@ if str(THIS_DIR) not in sys.path:
 
 SRC_MIX_DIR = Path("/home/zfs01/xiangch/datasets/train/Vero-600k/verl_3domain_vero/mix_train")
 OUT_ROOT = Path("/home/zfs01/xiangch/datasets/train/Vero-600k/verl_3domain_vero_filtered")
-WORK_DIR = Path("/home/zfs01/xiangch/verl/outputs/vero_rs_qwen35_4b")
+WORK_DIR = Path(os.environ.get("VERL_OUTPUT_ROOT", "/home/zfs01/xiangch/outputs/verl")) / "vero_rs_qwen35_4b"
 
 
 def _init_scorer():

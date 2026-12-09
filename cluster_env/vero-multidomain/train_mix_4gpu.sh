@@ -3,25 +3,35 @@
 set -euo pipefail
 ulimit -c 0
 
-root=/home/zfs01/xiangch/verl
-this_dir="$root/cluster_env/vero-multidomain"
-export VERO_GPUS="${VERO_GPUS:-4,5,6,7}"
-IFS=, read -ra selected_gpus <<< "$VERO_GPUS"
-ngpus=${#selected_gpus[@]}
+this_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+code_root="$(cd "$this_dir/../.." && pwd)"
 
 source "$this_dir/activate.sh"
 
+IFS=, read -ra selected_gpus <<< "$CUDA_VISIBLE_DEVICES"
+ngpus=${#selected_gpus[@]}
+
 model="${VERO_MODEL:-/home/zfs02/model/Qwen3.5-4B}"
-data_root="/home/zfs01/xiangch/datasets/train/Vero-600k/verl_3domain_vero"
-run="${VERO_RUN_DIR:-$root/outputs/vero_mix3_qwen35_4b_pro5000_4gpu_smoke}"
-mkdir -p "$run"
+if [[ -n "${VERO_DATA_ROOT:-}" ]]; then
+  data_root="$VERO_DATA_ROOT"
+elif [[ -d "$VERL_DATA_ROOT/train/Vero-600k/verl_3domain_vero_filtered/mix_train" ]]; then
+  data_root="$VERL_DATA_ROOT/train/Vero-600k/verl_3domain_vero_filtered"
+else
+  data_root="$VERL_DATA_ROOT/train/Vero-600k/verl_3domain_vero"
+fi
+
+exp_name="${VERO_EXPERIMENT_NAME:-vero-mix3-qwen35-4b}"
+ckpt_dir="${VERO_CKPT_DIR:-$VERL_CKPT_ROOT/$exp_name}"
+out_dir="${VERO_OUT_DIR:-$VERL_OUTPUT_ROOT/$exp_name}"
+mkdir -p "$ckpt_dir" "$out_dir"
 
 # Gather sharded parquet files as Hydra list strings.
 train_files="$("$PYTHON_BIN" -c "import glob, json; print(json.dumps(sorted(glob.glob('$data_root/mix_train/train-*.parquet'))))")"
 val_files="$("$PYTHON_BIN" -c "import glob, json; print(json.dumps(sorted(glob.glob('$data_root/mix_val/val-*.parquet'))))")"
 
-# Verify target GPUs are idle before launch.
-"$PYTHON_BIN" - "$CUDA_VISIBLE_DEVICES" <<'CHECK'
+# Verify target GPUs are idle before launch (skip if already verified by nju-gpu-cluster).
+if [[ "${SKIP_IDLE_CHECK:-0}" != "1" ]]; then
+  "$PYTHON_BIN" - "$CUDA_VISIBLE_DEVICES" <<'CHECK'
 import subprocess, sys
 for line in subprocess.check_output(
     ["nvidia-smi", "-i", sys.argv[1], "--query-gpu=index,memory.used,utilization.gpu", "--format=csv,noheader,nounits"],
@@ -31,8 +41,9 @@ for line in subprocess.check_output(
     assert mem < 1000 and util < 5, f"GPU {idx} busy: {mem} MiB / {util}%"
 print("Target GPUs verified idle:", sys.argv[1], flush=True)
 CHECK
+fi
 
-cd "$root/.venvs/verl-vqa-v0.8.0"
+cd "$code_root"
 exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   algorithm.adv_estimator=grpo \
   algorithm.use_kl_in_reward=False \
@@ -111,7 +122,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   reward.custom_reward_function.name=compute_score_async \
   trainer.logger='[console]' \
   trainer.project_name=vero-multidomain \
-  trainer.experiment_name="${VERO_EXPERIMENT_NAME:-vero-mix3-qwen35-4b-pro5000-4gpu-smoke}" \
+  trainer.experiment_name="$exp_name" \
   trainer.n_gpus_per_node="$ngpus" \
   trainer.nnodes=1 \
   trainer.val_before_train=False \
@@ -120,9 +131,9 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   trainer.total_training_steps=20 \
   trainer.total_epochs=1 \
   trainer.resume_mode=disable \
-  trainer.default_local_dir="$run/checkpoints" \
-  trainer.rollout_data_dir="$run/rollouts" \
-  trainer.validation_data_dir="$run/validation" \
+  trainer.default_local_dir="$ckpt_dir" \
+  trainer.rollout_data_dir="$out_dir/rollouts" \
+  trainer.validation_data_dir="$out_dir/validation" \
   ray_kwargs.ray_init.num_cpus=32 \
   +ray_kwargs.ray_init.runtime_env.py_executable=null \
   +ray_kwargs.ray_init.address=local \

@@ -23,4 +23,24 @@ Codebase for academic multimodal multi-domain RLVR and capability merging (Mix R
 2. **Visual Reasoning**: `stem-wemath20_pro` + `stem-wemath20_standard` (`numeric` / `multiple_choice` / `string_match`)
 3. **Instruction Following**: `captioning_IF-mmif_23k_4o` (empty `instructions` filtered; programmatic `instructions.py` grading)
 
+## Server Storage Layout & Job Submission (`nju-gpu-cluster`)
+
+Code lives locally on MacBook and in this GitHub repository, synced per-job as an isolated snapshot via `nju-gpu-cluster`. Server-side storage under `/home/zfs01/xiangch` is decoupled by role:
+
+- **Environments (`uv`)**: `/home/zfs01/xiangch/envs/verl-cu129` (auto-detected by `activate.sh`, with fallback to legacy `.venv-opd-vqa-cu129`)
+- **Base models**: `/home/zfs02/model/...` and `/home/zfs01/xiangch/models/...`
+- **Datasets**: `/home/zfs01/xiangch/datasets/...`
+- **Checkpoints (weights + optimizer states)**: `/home/zfs01/xiangch/checkpoints/verl/<exp_name>`
+- **Outputs (logs, rollouts, eval reports)**: `/home/zfs01/xiangch/outputs/verl/<exp_name>`
+
+Example submission via `nju-gpu-cluster`:
+
+```bash
+python3 ~/.gemini/config/skills/nju-gpu-cluster/scripts/nju_gpu.py submit \
+  --name vero-mix3-4b \
+  --repo /Users/lockon/Desktop/Projects/verl \
+  --gpus 4 \
+  --cmd "VERO_EXPERIMENT_NAME=vero-mix3-qwen35-4b bash cluster_env/vero-multidomain/train_mix_4gpu.sh"
+```
+
 > Note: Datasets, model checkpoints, virtualenvs, logs, and `.env*` secrets are excluded from version control.

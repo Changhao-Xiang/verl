@@ -4,14 +4,13 @@
 #   SERVE_GPUS=1,7 BASE_PORT=18400 bash serve_qwen35_vllm.sh
 set -euo pipefail
 
-root=/home/zfs01/xiangch/verl
-this_dir="$root/cluster_env/vero-multidomain"
+this_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$this_dir/activate.sh"
 
 MODEL="${SERVE_MODEL:-/home/zfs02/model/Qwen3.5-4B}"
-GPUS_CSV="${SERVE_GPUS:-1,7}"
+GPUS_CSV="${SERVE_GPUS:-${CUDA_VISIBLE_DEVICES:-1,7}}"
 BASE_PORT="${BASE_PORT:-18400}"
-LOG_DIR="${SERVE_LOG_DIR:-$root/outputs/vero_rs_qwen35_4b/vllm_logs}"
+LOG_DIR="${SERVE_LOG_DIR:-$VERL_OUTPUT_ROOT/vero_rs_qwen35_4b/vllm_logs}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-16384}"
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.88}"
 ENFORCE_EAGER="${ENFORCE_EAGER:-auto}"
