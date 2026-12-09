@@ -1,0 +1,404 @@
+{
+  "revisions": {
+    "Thinking-Space/Rethinking-OPD": "ac26e38d6f1572eb027597b48a9f4e01f6915ef8",
+    "zlab-princeton/Vero-600k": "a7ee5f0ecd80d91ef5fefebf7694ecc0d2c6c34a",
+    "Thinking-Space/OpenThought3-Qwen3-4B": "446c66461ccc04fa74cb2dfe2f645ecb9ce7d694"
+  },
+  "downloaded": [
+    {
+      "path": "Rethinking-OPD/dapo-math-17k.parquet",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/datasets/dapo-math-17k.parquet",
+      "bytes": 3613818,
+      "sha256": "039f3afd689c846985bd2bf58e55a2210a8b08a1a9e1f60dbc07107a5f341925",
+      "rows": 17917,
+      "columns": [
+        "data_source",
+        "prompt",
+        "ability",
+        "reward_model",
+        "extra_info"
+      ]
+    },
+    {
+      "path": "Rethinking-OPD/dapo-math-17k-processed.parquet",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/datasets/dapo-math-17k-processed.parquet",
+      "bytes": 3386777,
+      "sha256": "500bd8c45eca355b98f9ba6f3213194a72bd42c73c5e9569c6fbbb1b51bd0b39",
+      "rows": 17917,
+      "columns": [
+        "data_source",
+        "prompt",
+        "ability",
+        "reward_model",
+        "extra_info"
+      ]
+    },
+    {
+      "path": "Rethinking-OPD/OpenThoughts3_opd.parquet",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/datasets/OpenThoughts3_opd.parquet",
+      "bytes": 4695165,
+      "sha256": "20cb0121463dbacf996f858a96f584d714cb939ab31028b8e33e5b5b2010e0ae",
+      "rows": 30000,
+      "columns": [
+        "data_source",
+        "prompt",
+        "ability",
+        "reward_model",
+        "extra_info",
+        "__index_level_0__"
+      ]
+    },
+    {
+      "path": "Rethinking-OPD/DeepMath_deduped.parquet",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/datasets/DeepMath_deduped.parquet",
+      "bytes": 3483954,
+      "sha256": "e79d42456e1f8059167100b8fb5d25fbe48cce978bba185bddfb03b40a2925d4",
+      "rows": 14116,
+      "columns": [
+        "data_source",
+        "prompt",
+        "ability",
+        "reward_model",
+        "extra_info",
+        "__index_level_0__"
+      ]
+    },
+    {
+      "path": "Rethinking-OPD/test_data/AIME24/test.parquet",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/scripts/val/data/AIME24/test.parquet",
+      "bytes": 12495,
+      "sha256": "147a9f9031b37e9b12450dfd4f2050a1bece8b3550bb6b9907fa386b5fedf887",
+      "rows": 30,
+      "columns": [
+        "prompt",
+        "data_source",
+        "ability",
+        "reward_model",
+        "extra_info"
+      ]
+    },
+    {
+      "path": "Rethinking-OPD/test_data/AIME25/test.parquet",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/scripts/val/data/AIME25/test.parquet",
+      "bytes": 15934,
+      "sha256": "9d2333e1dc8831284747dfa62b58d8b6a84a94090ee108d1dd101f8d20a38593",
+      "rows": 30,
+      "columns": [
+        "prompt",
+        "data_source",
+        "ability",
+        "reward_model",
+        "extra_info"
+      ]
+    },
+    {
+      "path": "Rethinking-OPD/test_data/AMC23/test.parquet",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/scripts/val/data/AMC23/test.parquet",
+      "bytes": 11770,
+      "sha256": "01191828e1fe738a2d19c3379213a6e5c92b425e1f86d67323e7b8613efa5678",
+      "rows": 40,
+      "columns": [
+        "prompt",
+        "data_source",
+        "ability",
+        "reward_model",
+        "extra_info"
+      ]
+    },
+    {
+      "path": "Rethinking-OPD/test_data/BRUMO25/test.parquet",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/scripts/val/data/BRUMO25/test.parquet",
+      "bytes": 9586,
+      "sha256": "ef510deea34c5b6d165c06d020acede1c1031eb91d90336cb4d615d9e55ba391",
+      "rows": 30,
+      "columns": [
+        "problem_idx",
+        "problem",
+        "answer",
+        "problem_type"
+      ]
+    },
+    {
+      "path": "Rethinking-OPD/test_data/CMIMC25/test.parquet",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/scripts/val/data/CMIMC25/test.parquet",
+      "bytes": 13338,
+      "sha256": "7f290e5564265e57b0fe91c72bde2f1a06ca147148b7787084c54a0354abfcce",
+      "rows": 40,
+      "columns": [
+        "problem_idx",
+        "problem",
+        "answer",
+        "problem_type"
+      ]
+    },
+    {
+      "path": "Rethinking-OPD/test_data/HMMT25/test.parquet",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/scripts/val/data/HMMT25/test.parquet",
+      "bytes": 9191,
+      "sha256": "ccca64d248b89dc0765e40b893fe4ebeab242226a4336027d95d256886a3d5f2",
+      "rows": 30,
+      "columns": [
+        "problem_idx",
+        "problem",
+        "answer",
+        "problem_type"
+      ]
+    },
+    {
+      "path": "Rethinking-OPD/test_data/MATH-500/test.parquet",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/scripts/val/data/MATH-500/test.parquet",
+      "bytes": 73124,
+      "sha256": "966193d8d22e279e0055016566f0879b929748c29cba018b5db52981a8d88cfa",
+      "rows": 500,
+      "columns": [
+        "prompt",
+        "source",
+        "id",
+        "data_source",
+        "ability",
+        "reward_model",
+        "extra_info"
+      ]
+    },
+    {
+      "path": "Rethinking-OPD/test_data/Minerva/test.parquet",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/scripts/val/data/Minerva/test.parquet",
+      "bytes": 58675,
+      "sha256": "af8621984d495b22f9ddbc301b388163cdb4433031a589ea337dc953085d8f02",
+      "rows": 272,
+      "columns": [
+        "prompt",
+        "data_source",
+        "ability",
+        "reward_model",
+        "extra_info"
+      ]
+    },
+    {
+      "path": "Rethinking-OPD/test_data/Olympiad-Bench/test.parquet",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/scripts/val/data/Olympiad-Bench/test.parquet",
+      "bytes": 113407,
+      "sha256": "2cd97aee40853b19d77a545202907acd84e104498221c6934995ba97f46fde61",
+      "rows": 674,
+      "columns": [
+        "prompt",
+        "data_source",
+        "ability",
+        "reward_model",
+        "extra_info"
+      ]
+    },
+    {
+      "path": "Rethinking-OPD/upstream/README.md",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/README.md",
+      "bytes": 11666,
+      "sha256": "a25153d2d5fe91c7e27f041c9bcb9de45a5d4740757f4f6c8a2a55fcda02aad3"
+    },
+    {
+      "path": "Rethinking-OPD/upstream/scripts/infer/dedup_deepmath.py",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/scripts/infer/dedup_deepmath.py",
+      "bytes": 4684,
+      "sha256": "6ef3074775abeb49e5e2d679f7f1728beaacf17db25c154f8b43b21d2b9bcb2c"
+    },
+    {
+      "path": "Rethinking-OPD/upstream/scripts/val/eval/gen_vllm.py",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/scripts/val/eval/gen_vllm.py",
+      "bytes": 12387,
+      "sha256": "bc0e5c4a49c93cbcfe81cac53ced292760d4ca506b0cfce26957d474c24b00af"
+    },
+    {
+      "path": "Rethinking-OPD/upstream/on_policy_distillation.sh",
+      "source_url": "https://raw.githubusercontent.com/Thinking-Space/Rethinking-OPD/ac26e38d6f1572eb027597b48a9f4e01f6915ef8/on_policy_distillation.sh",
+      "bytes": 12944,
+      "sha256": "8377cb1b7bec6ebf380f8274623ce0188591ce90c95216ccd85b6d7aa36974a1"
+    },
+    {
+      "path": "Vero-600k/README.md",
+      "source_url": "https://huggingface.co/datasets/zlab-princeton/Vero-600k/resolve/a7ee5f0ecd80d91ef5fefebf7694ecc0d2c6c34a/README.md",
+      "bytes": 68280,
+      "sha256": "191a8252a6b5c4bdd805f0be0332db921ff2d610fe35dd2d0c1b50ee2b64f6a2"
+    },
+    {
+      "path": "Vero-600k/stem-wemath20_pro/train-00000-of-00001.parquet",
+      "source_url": "https://huggingface.co/datasets/zlab-princeton/Vero-600k/resolve/a7ee5f0ecd80d91ef5fefebf7694ecc0d2c6c34a/stem-wemath20_pro/train-00000-of-00001.parquet",
+      "bytes": 172520516,
+      "sha256": "baafa0fc9d50f028e6c621745fbaab34d4aebe7d946f227659ba38e18325a3fb",
+      "rows": 2841,
+      "columns": [
+        "id",
+        "data_source",
+        "prompt",
+        "ability",
+        "reward_model",
+        "extra_info",
+        "image"
+      ]
+    },
+    {
+      "path": "Vero-600k/stem-wemath20_pro/val-00000-of-00001.parquet",
+      "source_url": "https://huggingface.co/datasets/zlab-princeton/Vero-600k/resolve/a7ee5f0ecd80d91ef5fefebf7694ecc0d2c6c34a/stem-wemath20_pro/val-00000-of-00001.parquet",
+      "bytes": 5748256,
+      "sha256": "0624ceaa8f5c897ed9dfe5909b9ea93c70d679944e8f14d67d2414dc3596e5a3",
+      "rows": 87,
+      "columns": [
+        "id",
+        "data_source",
+        "prompt",
+        "ability",
+        "reward_model",
+        "extra_info",
+        "image"
+      ]
+    },
+    {
+      "path": "Vero-600k/stem-wemath20_standard/train-00000-of-00002.parquet",
+      "source_url": "https://huggingface.co/datasets/zlab-princeton/Vero-600k/resolve/a7ee5f0ecd80d91ef5fefebf7694ecc0d2c6c34a/stem-wemath20_standard/train-00000-of-00002.parquet",
+      "bytes": 335937978,
+      "sha256": "7bffdb571448ac7b23200d21129c2862971d784d533f3003a7dd6d9a6297055d",
+      "rows": 2110,
+      "columns": [
+        "id",
+        "data_source",
+        "prompt",
+        "ability",
+        "reward_model",
+        "extra_info",
+        "image"
+      ]
+    },
+    {
+      "path": "Vero-600k/stem-wemath20_standard/train-00001-of-00002.parquet",
+      "source_url": "https://huggingface.co/datasets/zlab-princeton/Vero-600k/resolve/a7ee5f0ecd80d91ef5fefebf7694ecc0d2c6c34a/stem-wemath20_standard/train-00001-of-00002.parquet",
+      "bytes": 373543057,
+      "sha256": "2b60fcf4449582a66f80d588914cc48a76e3c12b8f774cf5f5fa32de5bbfa7bb",
+      "rows": 2109,
+      "columns": [
+        "id",
+        "data_source",
+        "prompt",
+        "ability",
+        "reward_model",
+        "extra_info",
+        "image"
+      ]
+    },
+    {
+      "path": "Vero-600k/stem-wemath20_standard/val-00000-of-00001.parquet",
+      "source_url": "https://huggingface.co/datasets/zlab-princeton/Vero-600k/resolve/a7ee5f0ecd80d91ef5fefebf7694ecc0d2c6c34a/stem-wemath20_standard/val-00000-of-00001.parquet",
+      "bytes": 15985688,
+      "sha256": "ad900f85442e4c73b75c26f6f15c5fbf8d7f0a6938a90ae1134ec823db1265d7",
+      "rows": 87,
+      "columns": [
+        "id",
+        "data_source",
+        "prompt",
+        "ability",
+        "reward_model",
+        "extra_info",
+        "image"
+      ]
+    },
+    {
+      "path": "Rethinking-OPD/OpenThought3-Qwen3-4B/README.md",
+      "source_url": "https://huggingface.co/datasets/Thinking-Space/OpenThought3-Qwen3-4B/resolve/446c66461ccc04fa74cb2dfe2f645ecb9ce7d694/README.md",
+      "bytes": 3395,
+      "sha256": "0ee3a5c86de6c40f2ceceae317204336ae88dceadf0aed3ce94916d4a98a07a4"
+    },
+    {
+      "path": "Rethinking-OPD/OpenThought3-Qwen3-4B/data/train.jsonl",
+      "source_url": "https://huggingface.co/datasets/Thinking-Space/OpenThought3-Qwen3-4B/resolve/446c66461ccc04fa74cb2dfe2f645ecb9ce7d694/data/train.jsonl",
+      "bytes": 2057966538,
+      "sha256": "9c482e9518c527d5bfdf9d19a9195bbd472518fa24fa1935f22c32e7671aebbb",
+      "rows": 305260
+    }
+  ],
+  "generated": [
+    {
+      "path": "Vero-600k/verl/stem-wemath20_pro/train.parquet",
+      "bytes": 152842839,
+      "rows": 2841,
+      "sha256": "48adb472868dd2c0f4e7262a6195d8835e5b5f7e083cef3c644a72786166d8ce"
+    },
+    {
+      "path": "Vero-600k/verl/stem-wemath20_pro/train_clean.parquet",
+      "bytes": 139295864,
+      "rows": 2659,
+      "sha256": "6bd5acf984e2a024e8065d10e73f0e2a6d9787a73921a15aa0b88f31e9430e60"
+    },
+    {
+      "path": "Vero-600k/verl/stem-wemath20_pro/val.parquet",
+      "bytes": 5635287,
+      "rows": 87,
+      "sha256": "02244513c2f413eda14cb5c2342c8ef0dd227cf74e9e4f4f86b5a3492ac6bef4"
+    },
+    {
+      "path": "Vero-600k/verl/stem-wemath20_standard/train.parquet",
+      "bytes": 684377398,
+      "rows": 4219,
+      "sha256": "cf84911d7ee86b4118bc1c8158b6b853c8279f990d2801cb4deb07a88ae677ca"
+    },
+    {
+      "path": "Vero-600k/verl/stem-wemath20_standard/train_clean.parquet",
+      "bytes": 615391088,
+      "rows": 4046,
+      "sha256": "037dad401be3be06a750c41038d375c71005b787718a49b0b9b483c84592537c"
+    },
+    {
+      "path": "Vero-600k/verl/stem-wemath20_standard/val.parquet",
+      "bytes": 15338430,
+      "rows": 87,
+      "sha256": "6dea5ff56404c59523e20b49ba9ce29209f819c98131af94a7bbe84dfcc892a1"
+    },
+    {
+      "path": "Vero-600k/verl/train.parquet",
+      "bytes": 858102096,
+      "rows": 7060,
+      "sha256": "4ad672a95e3d39434a018e21a92510dc1584e5d03e87b73f20975bb6fa73ff5e"
+    },
+    {
+      "path": "Vero-600k/verl/train_clean.parquet",
+      "bytes": 774832798,
+      "rows": 6705,
+      "sha256": "d5de7ba8c9a15cd451cd9abca770ecde6a268a1512c4c564098894b36bff323f"
+    },
+    {
+      "path": "Vero-600k/verl/val.parquet",
+      "bytes": 21767497,
+      "rows": 174,
+      "sha256": "355027436fd013dd4934b8ee2d8342601e94de2e6a6a8203a38b2e52519ea286"
+    }
+  ],
+  "vero_validation": {
+    "stem-wemath20_standard": {
+      "train": 4219,
+      "train_clean": 4046,
+      "train_removed_for_val_overlap": 173,
+      "val": 87
+    },
+    "stem-wemath20_pro": {
+      "train": 2841,
+      "train_clean": 2659,
+      "train_removed_for_val_overlap": 182,
+      "val": 87
+    },
+    "combined": {
+      "train": 7060,
+      "val": 174,
+      "train_clean": 6705
+    },
+    "cleaning_rule": "Exclude training rows with image SHA256 OR whitespace-normalized question present in either validation config. Original splits preserved.",
+    "train_val_overlap": {
+      "question_and_image": 3,
+      "image": 100,
+      "normalized_question": 36
+    },
+    "verified_unique_images": 4507,
+    "largest_image": {
+      "id": "wemath20_standard_2875_Q0_1f635639346ae536",
+      "width": 11540,
+      "height": 15221,
+      "pixels": 175650340
+    },
+    "unique_images_exceeding_pillow_warning_threshold": 37
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "pid": 2796718,
+  "started": 1791344721.666693,
+  "state": "complete",
+  "datasets": {
+    "Video-MME": {
+      "state": "downloaded_and_extracted",
+      "total_files": 23,
+      "verified_files": 23,
+      "total_bytes": 101002232811,
+      "verified_bytes": 101002232811
+    }
+  },
+  "updated": 1791347865.787921
+}

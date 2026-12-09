@@ -1,0 +1,105 @@
+{
+  "training_scope": "All downloaded WeMath standard/pro rows, including upstream train and val; not all 59 Vero configs.",
+  "training_counts": {
+    "stem-wemath20_standard": 4306,
+    "stem-wemath20_pro": 2928,
+    "total": 7234
+  },
+  "MathLLMs/MathVision_revision": "2837ddb3f13abaf6b3997c12d80753e5470bd46a",
+  "downloaded": [
+    {
+      "path": "MathVision/README.md",
+      "source_url": "https://huggingface.co/datasets/MathLLMs/MathVision/resolve/2837ddb3f13abaf6b3997c12d80753e5470bd46a/README.md",
+      "bytes": 11982,
+      "sha256": "b4ad8098a1cf1fca7b60b746398252a6b3226e61f770c71e296d453f3cea57d6"
+    },
+    {
+      "path": "MathVision/eval.yaml",
+      "source_url": "https://huggingface.co/datasets/MathLLMs/MathVision/resolve/2837ddb3f13abaf6b3997c12d80753e5470bd46a/eval.yaml",
+      "bytes": 1741,
+      "sha256": "18a372263ea7451f168bd1ca9757957077d98379f782191c3ff7684318c374c7"
+    },
+    {
+      "path": "MathVision/data/test-00000-of-00001-3532b8d3f1b4047a.parquet",
+      "source_url": "https://huggingface.co/datasets/MathLLMs/MathVision/resolve/2837ddb3f13abaf6b3997c12d80753e5470bd46a/data/test-00000-of-00001-3532b8d3f1b4047a.parquet",
+      "bytes": 56906090,
+      "sha256": "bcb3078a77bd6ee0e4e22135d53b9a48604fcd1b62dec69e279e812ba4dd7d37",
+      "rows": 3040,
+      "columns": [
+        "id",
+        "question",
+        "options",
+        "image",
+        "decoded_image",
+        "answer",
+        "solution",
+        "level",
+        "subject"
+      ]
+    },
+    {
+      "path": "MathVision/data/testmini-00000-of-00001-f8ff70fcb2f29b1d.parquet",
+      "source_url": "https://huggingface.co/datasets/MathLLMs/MathVision/resolve/2837ddb3f13abaf6b3997c12d80753e5470bd46a/data/testmini-00000-of-00001-f8ff70fcb2f29b1d.parquet",
+      "bytes": 6987282,
+      "sha256": "303b551466029f694b201ed61d9115bc9cff370006e8908cbe85c0495e79e76d",
+      "rows": 304,
+      "columns": [
+        "id",
+        "question",
+        "options",
+        "image",
+        "decoded_image",
+        "answer",
+        "solution",
+        "level",
+        "subject"
+      ]
+    }
+  ],
+  "generated": [
+    {
+      "path": "Vero-600k/verl/stem-wemath20_pro/train_all.parquet",
+      "bytes": 159267081,
+      "sha256": "bc8f6acb647afd8459d7ddc91699a43053e0738660b36e72dbb0e93c84a3d4d8",
+      "rows": 2928
+    },
+    {
+      "path": "Vero-600k/verl/stem-wemath20_standard/train_all.parquet",
+      "bytes": 701836256,
+      "sha256": "950b4fa2c508500e4c8988c2a183f5cbfdcd158fcf588e096f414a15ae531af5",
+      "rows": 4306
+    },
+    {
+      "path": "Vero-600k/verl/train_all.parquet",
+      "bytes": 882041833,
+      "sha256": "018989493350cb71079ab5d9619b9dc7f1ac5c219367d86440527bfb0a9b75e3",
+      "rows": 7234
+    },
+    {
+      "path": "MathVision/verl/test.parquet",
+      "bytes": 50405351,
+      "sha256": "25d0d1b30b8a1233eeacc1780a2dfb1076480f285388d4776d4d516da5995377",
+      "rows": 3040
+    },
+    {
+      "path": "MathVision/verl/testmini.parquet",
+      "bytes": 6278820,
+      "sha256": "a8fc421fc189646e0bc8468fa472f02596678284003393f6af0779226520d83e",
+      "rows": 304
+    }
+  ],
+  "train_eval_overlap": {
+    "test": {
+      "rows": 3040,
+      "exact_image_matches": [],
+      "normalized_question_matches": []
+    },
+    "testmini": {
+      "rows": 304,
+      "exact_image_matches": [],
+      "normalized_question_matches": []
+    }
+  },
+  "testmini_ids_in_test": 304,
+  "overlap_check_limit": "Exact embedded image byte SHA256 and whitespace-normalized question without image tags; no semantic or decoded-pixel comparison; only downloaded WeMath checked."
+}

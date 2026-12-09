@@ -1,0 +1,24 @@
+[project]
+name = "verl-opd-vqa-cu129"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "torch==2.11.0+cu129", "torchvision==0.26.0+cu129", "torchaudio==2.11.0+cu129",
+  "vllm==0.20.0+cu129", "transformers==5.6.2", "numpy==2.2.6",
+  "tensordict==0.10.0", "ray[default]==2.54.0", "accelerate", "codetiming",
+  "datasets", "dill", "hydra-core", "pandas", "peft", "pyarrow>=19",
+  "pybind11", "pylatexenc", "torchdata", "wandb", "packaging", "tensorboard",
+  "qwen-vl-utils", "mathruler", "TransferQueue==0.1.10", "nvtx",
+  "liger-kernel", "pre-commit",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu129" }
+torchvision = { index = "pytorch-cu129" }
+torchaudio = { index = "pytorch-cu129" }
+vllm = { url = "https://github.com/vllm-project/vllm/releases/download/v0.20.0/vllm-0.20.0%2Bcu129-cp38-abi3-manylinux_2_31_x86_64.whl" }
+
+[[tool.uv.index]]
+name = "pytorch-cu129"
+url = "https://download.pytorch.org/whl/cu129"
+explicit = true

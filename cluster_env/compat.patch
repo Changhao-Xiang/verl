@@ -1,0 +1,113 @@
+diff --git a/verl/experimental/teacher_loop/teacher_manager.py b/verl/experimental/teacher_loop/teacher_manager.py
+index 1a8d8598..11408984 100644
+--- a/verl/experimental/teacher_loop/teacher_manager.py
++++ b/verl/experimental/teacher_loop/teacher_manager.py
+@@ -11,6 +11,8 @@
+ # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
++import os
++
+ from typing import Any, Optional
+ from uuid import uuid4
+ 
+@@ -108,6 +110,10 @@ class AsyncTeacherLLMServerManager:
+     ) -> tuple[torch.Tensor, torch.Tensor]:
+         """Compute teacher log probabilities for a single unpadded sequence."""
+         multi_modal_data = multi_modal_data or {}
++        if os.getenv("VERL_VQA_TRACE_IMAGES") == "1":
++            images = multi_modal_data.get("images") or []
++            assert len(images) == 1, "VQA teacher must receive exactly one image"
++            print(f"VQA_TEACHER_IMAGE count={len(images)} sequence_tokens={len(sequence_ids)}", flush=True)
+         teacher_key = self._resolve_teacher_key(routing_key)
+         teacher_model_config = self.teacher_model_configs[teacher_key]
+         client = self.teacher_client[teacher_key]
+diff --git a/verl/trainer/distillation/losses.py b/verl/trainer/distillation/losses.py
+index 07df0850..218a8bd7 100644
+--- a/verl/trainer/distillation/losses.py
++++ b/verl/trainer/distillation/losses.py
+@@ -136,7 +136,7 @@ def compute_topk_loss(
+     """
+     match config.strategy:
+         # VeOmni uses FSDP2 internally, so its loss computation is identical to FSDP.
+-        case "fsdp" | "veomni":
++        case "fsdp" | "fsdp2" | "veomni":
+             import verl.trainer.distillation.fsdp.losses as fsdp_losses
+ 
+             distillation_loss_fn = fsdp_losses.compute_forward_kl_topk
+diff --git a/verl/utils/attention_utils.py b/verl/utils/attention_utils.py
+index ae66e537..403c7018 100644
+--- a/verl/utils/attention_utils.py
++++ b/verl/utils/attention_utils.py
+@@ -27,7 +27,13 @@ def _get_attention_functions() -> tuple[Callable, Callable, Callable, Callable]:
+     if is_torch_npu_available(check_device=False):
+         from verl.utils.npu_flash_attn_utils import index_first_axis, pad_input, rearrange, unpad_input
+     else:
+-        from flash_attn.bert_padding import index_first_axis, pad_input, rearrange, unpad_input
++        try:
++            from flash_attn.bert_padding import index_first_axis, pad_input, rearrange, unpad_input
++        except ModuleNotFoundError as exc:
++            if exc.name != "flash_attn":
++                raise
++            # The repository padding implementation uses portable PyTorch operations.
++            from verl.utils.npu_flash_attn_utils import index_first_axis, pad_input, rearrange, unpad_input
+ 
+     _index_first_axis, _pad_input, _rearrange, _unpad_input = index_first_axis, pad_input, rearrange, unpad_input
+ 
+diff --git a/verl/utils/tokenizer.py b/verl/utils/tokenizer.py
+index 812b1f0e..7b150016 100644
+--- a/verl/utils/tokenizer.py
++++ b/verl/utils/tokenizer.py
+@@ -114,7 +114,10 @@ def build_multimodal_processor_inputs(
+     This keeps the existing VL flow intact while extending it with audio-aware
+     paths for processors that accept audio inputs.
+     """
+-    processor_kwargs = dict(mm_processor_kwargs or {})
++    from verl.utils.py_functional import convert_to_regular_types
++
++    # Transformers 5 validates nested processor fields as plain Python types.
++    processor_kwargs = dict(convert_to_regular_types(mm_processor_kwargs or {}))
+     if audio is not None and "sampling_rate" not in processor_kwargs:
+         sampling_rate = getattr(getattr(processor, "feature_extractor", None), "sampling_rate", None)
+         if sampling_rate is not None:
+diff --git a/verl/workers/engine/fsdp/transformer_impl.py b/verl/workers/engine/fsdp/transformer_impl.py
+index 2c66c6a3..9753955f 100644
+--- a/verl/workers/engine/fsdp/transformer_impl.py
++++ b/verl/workers/engine/fsdp/transformer_impl.py
+@@ -933,6 +933,11 @@ class FSDPEngineWithLMHead(FSDPEngine):
+         assert pad_mode == DatasetPadMode.NO_PADDING, f"pad_mode {pad_mode} not supported"
+ 
+         multi_modal_inputs = extract_multi_modal_inputs(micro_batch.get("multi_modal_inputs", []))
++        if os.getenv("VERL_VQA_TRACE_IMAGES") == "1":
++            pixels = multi_modal_inputs.get("pixel_values")
++            grid = multi_modal_inputs.get("image_grid_thw")
++            assert pixels is not None and grid is not None and pixels.numel() > 0
++            print(f"VQA_STUDENT_VISION rank={torch.distributed.get_rank()} pixels={tuple(pixels.shape)} grid={grid.tolist()}", flush=True)
+         input_ids = micro_batch["input_ids"]
+         position_ids = micro_batch["position_ids"]
+ 
+diff --git a/verl/workers/rollout/vllm_rollout/vllm_async_server.py b/verl/workers/rollout/vllm_rollout/vllm_async_server.py
+index d4194e1c..b9110583 100644
+--- a/verl/workers/rollout/vllm_rollout/vllm_async_server.py
++++ b/verl/workers/rollout/vllm_rollout/vllm_async_server.py
+@@ -506,6 +506,9 @@ class vLLMHttpServer:
+         prompt_ids = qwen2_5_vl_dedup_image_tokens(prompt_ids, self.model_config.processor)
+         multi_modal_data = {}
+         if image_data is not None:
++            if os.getenv("VERL_VQA_TRACE_IMAGES") == "1":
++                assert len(image_data) == 1, "VQA inference must receive one image"
++                print(f"VQA_INFERENCE_IMAGE model={self.model_config.path} count={len(image_data)}", flush=True)
+             multi_modal_data["image"] = image_data
+         if video_data is not None:
+             multi_modal_data["video"] = video_data
+@@ -514,7 +517,9 @@ class vLLMHttpServer:
+ 
+         prompt_kwargs = {"prompt_token_ids": prompt_ids, "multi_modal_data": multi_modal_data}
+         if mm_processor_kwargs:
+-            prompt_kwargs["mm_processor_kwargs"] = mm_processor_kwargs
++            from verl.utils.py_functional import convert_to_regular_types
++
++            prompt_kwargs["mm_processor_kwargs"] = convert_to_regular_types(mm_processor_kwargs)
+         try:
+             prompt = TokensPrompt(**prompt_kwargs)
+         except TypeError:

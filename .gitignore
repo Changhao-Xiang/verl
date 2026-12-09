@@ -131,3 +131,22 @@ logs
 log
 outputs
 .history
+# Local experiment artifacts, datasets, weights, logs, and secrets
+.DS_Store
+.env
+.env.*
+outputs/
+.venvs/
+.venv*/
+*.log
+*.parquet
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.ckpt
+*.whl
+*.deb
+*.before_*
+!dataset/
+!cluster_env/uv.lock

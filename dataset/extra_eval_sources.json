@@ -1,0 +1,42 @@
+{
+  "AI4Math/MathVista": {
+    "revision": "2b6ad69445fbb5695c9b165475e8decdbeb97747",
+    "files": [
+      {
+        "path": "README.md",
+        "size": 11600,
+        "sha256": null
+      },
+      {
+        "path": "data/test-00000-of-00002-6b81bd7f7e2065e6.parquet",
+        "size": 357852357,
+        "sha256": "4212a3a9cbbaa08f314e0a3ca88421562caf97c95144dcf9e79fba0dd204e94d"
+      },
+      {
+        "path": "data/test-00001-of-00002-6a611c71596db30f.parquet",
+        "size": 386399007,
+        "sha256": "039934fda97bf910613c885ca13d3562d73c4a5a99f6100b5a230d6329de9e7a"
+      },
+      {
+        "path": "data/testmini-00000-of-00001-725687bf7a18d64b.parquet",
+        "size": 141568126,
+        "sha256": "373f6c0b412a9be2cec36711cee724e03f4c5db6908f3c13db903aa9694d4f2d"
+      }
+    ]
+  },
+  "Lin-Chen/MMStar": {
+    "revision": "bc98d668301da7b14f648724866e57302778ab27",
+    "files": [
+      {
+        "path": "README.md",
+        "size": 4224,
+        "sha256": null
+      },
+      {
+        "path": "mmstar.parquet",
+        "size": 41798712,
+        "sha256": "29afd74b0134cfab083a8909b5358577ab18fd41c1e612031577cfb3635531c2"
+      }
+    ]
+  }
+}

@@ -1,0 +1,51 @@
+[
+  {
+    "path": "MathVista/README.md",
+    "source_url": "https://huggingface.co/datasets/AI4Math/MathVista/resolve/2b6ad69445fbb5695c9b165475e8decdbeb97747/README.md",
+    "bytes": 11600,
+    "sha256": "b2c1784e13e6a4bf1935930e20a7472a04b40e2d47b7509508266352d0e121ed"
+  },
+  {
+    "path": "MathVista/data/testmini-00000-of-00001-725687bf7a18d64b.parquet",
+    "source_url": "https://huggingface.co/datasets/AI4Math/MathVista/resolve/2b6ad69445fbb5695c9b165475e8decdbeb97747/data/testmini-00000-of-00001-725687bf7a18d64b.parquet",
+    "bytes": 141568126,
+    "sha256": "373f6c0b412a9be2cec36711cee724e03f4c5db6908f3c13db903aa9694d4f2d",
+    "rows": 1000,
+    "columns": [
+      "pid",
+      "question",
+      "image",
+      "decoded_image",
+      "choices",
+      "unit",
+      "precision",
+      "answer",
+      "question_type",
+      "answer_type",
+      "metadata",
+      "query"
+    ]
+  },
+  {
+    "path": "MMStar/README.md",
+    "source_url": "https://huggingface.co/datasets/Lin-Chen/MMStar/resolve/bc98d668301da7b14f648724866e57302778ab27/README.md",
+    "bytes": 4224,
+    "sha256": "a50726cbb5190fdaffe644f7066fbf5f647a7e418806a64aa504062ccd591878"
+  },
+  {
+    "path": "MMStar/mmstar.parquet",
+    "source_url": "https://huggingface.co/datasets/Lin-Chen/MMStar/resolve/bc98d668301da7b14f648724866e57302778ab27/mmstar.parquet",
+    "bytes": 41798712,
+    "sha256": "29afd74b0134cfab083a8909b5358577ab18fd41c1e612031577cfb3635531c2",
+    "rows": 1500,
+    "columns": [
+      "index",
+      "question",
+      "answer",
+      "category",
+      "l2_category",
+      "image",
+      "meta_info"
+    ]
+  }
+]
