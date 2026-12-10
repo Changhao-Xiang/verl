@@ -40,12 +40,18 @@ else
   export PYTHONPATH="$_this_dir:$_code_root:$_venv/lib/python3.12/site-packages${PYTHONPATH:+:$PYTHONPATH}"
 fi
 
-if [[ -d "$ZFS_USER_ROOT/verl/.venvs/uv-tools" ]]; then
+if [[ -d "$_venv/uv-tools" ]]; then
+  export PATH="$_venv/uv-tools:$PATH"
+elif [[ -d "$ZFS_USER_ROOT/verl/.venvs/uv-tools" ]]; then
   export PATH="$ZFS_USER_ROOT/verl/.venvs/uv-tools:$PATH"
 fi
 export UV_PROJECT_ENVIRONMENT="$_venv"
 export UV_NO_SYNC=1
 export VERL_USE_UV=0
+if [[ -d "$_venv/nltk_data" ]]; then
+  export NLTK_DATA="$_venv/nltk_data"
+  export NLTK_DATA_PATH="$_venv/nltk_data"
+fi
 
 if [[ -d /home/nfs04/cuda_tools/cuda-12.9 ]]; then
   export CUDA_HOME=/home/nfs04/cuda_tools/cuda-12.9
@@ -53,7 +59,9 @@ if [[ -d /home/nfs04/cuda_tools/cuda-12.9 ]]; then
   export LD_LIBRARY_PATH="$CUDA_HOME/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 
-if [[ -d "$ZFS_USER_ROOT/verl/.venvs/python-dev-cu129/extracted/usr/include" ]]; then
+if [[ -d "$_venv/python-dev-cu129/extracted/usr/include" ]]; then
+  export CPATH="$_venv/python-dev-cu129/extracted/usr/include:$_venv/python-dev-cu129/extracted/usr/include/python3.12:${CPATH:-}"
+elif [[ -d "$ZFS_USER_ROOT/verl/.venvs/python-dev-cu129/extracted/usr/include" ]]; then
   export CPATH="$ZFS_USER_ROOT/verl/.venvs/python-dev-cu129/extracted/usr/include:$ZFS_USER_ROOT/verl/.venvs/python-dev-cu129/extracted/usr/include/python3.12:${CPATH:-}"
 fi
 

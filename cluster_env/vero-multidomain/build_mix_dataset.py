@@ -11,6 +11,7 @@ sharded parquets under:
 
 import argparse
 import json
+import os
 import random
 import time
 from collections import Counter
@@ -19,13 +20,14 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-SRC_ROOT = Path("/home/zfs01/xiangch/datasets/train/Vero-600k/verl_by_category")
-OUT_ROOT = Path("/home/zfs01/xiangch/datasets/train/Vero-600k/verl_3domain_vero")
-SYS_PROMPT_PATH = Path("/home/zfs01/xiangch/verl/cluster_env/vero-multidomain/vero_system_prompt.txt")
+_DATA_ROOT = Path(os.environ.get("VERL_DATA_ROOT", "/home/zfs01/xiangch/datasets"))
+SRC_ROOT = _DATA_ROOT / "train/Vero-600k/verl_by_category"
+OUT_ROOT = _DATA_ROOT / "train/Vero-600k/verl_3domain_vero"
+SYS_PROMPT_PATH = Path(__file__).resolve().parent / "vero_system_prompt.txt"
 CATEGORIES = ("counting_grounding_search", "stem", "captioning_IF")
 
 
-def build_split(split: str, per_domain_limit: int | None, seed: int, shard_gb: float, sys_prompt: str) -> dict:
+def build_split(split: str, per_domain_limit: int | None, seed: int, shard_gb: float, sys_prompt: str, out_root: Path = OUT_ROOT) -> dict:
     rng = random.Random(seed)
     # 1. Index available row counts per shard for each category (zero image loading).
     selected_indices: dict[Path, set[int]] = {}
@@ -45,7 +47,7 @@ def build_split(split: str, per_domain_limit: int | None, seed: int, shard_gb: f
             file_ranges.append((f, total, total + n))
             total += n
 
-        if per_domain_limit is not None and total > per_domain_limit:
+        if per_domain_limit is not None and per_domain_limit > 0 and total > per_domain_limit:
             chosen = set(rng.sample(range(total), per_domain_limit))
             counts_by_cat[cat] = per_domain_limit
         else:
@@ -63,7 +65,7 @@ def build_split(split: str, per_domain_limit: int | None, seed: int, shard_gb: f
     assert schema is not None
 
     # 2. Interleave batches across categories so mix shards are well-mixed even before verl's DataLoader shuffle.
-    out_dir = OUT_ROOT / f"mix_{split}"
+    out_dir = out_root / f"mix_{split}"
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob("*.parquet"):
         old.unlink()
@@ -186,23 +188,25 @@ def build_split(split: str, per_domain_limit: int | None, seed: int, shard_gb: f
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--per-domain-train", type=int, default=7000)
+    parser.add_argument("--per-domain-train", type=int, default=7000, help="Max train rows per domain (<=0 means all rows).")
+    parser.add_argument("--out-root", type=Path, default=OUT_ROOT)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--shard-gb", type=float, default=2.0)
     args = parser.parse_args()
 
+    limit = None if args.per_domain_train <= 0 else args.per_domain_train
     sys_prompt = SYS_PROMPT_PATH.read_text(encoding="utf-8").strip()
-    OUT_ROOT.mkdir(parents=True, exist_ok=True)
-    train_info = build_split("train", args.per_domain_train, args.seed, args.shard_gb, sys_prompt)
-    val_info = build_split("val", None, args.seed, args.shard_gb, sys_prompt)
+    args.out_root.mkdir(parents=True, exist_ok=True)
+    train_info = build_split("train", limit, args.seed, args.shard_gb, sys_prompt, out_root=args.out_root)
+    val_info = build_split("val", None, args.seed, args.shard_gb, sys_prompt, out_root=args.out_root)
     manifest = {
         "system_prompt_file": str(SYS_PROMPT_PATH),
-        "per_domain_train_limit": args.per_domain_train,
+        "per_domain_train_limit": limit,
         "seed": args.seed,
         "mix_train": train_info,
         "mix_val": val_info,
     }
-    manifest_path = OUT_ROOT / "manifest.json"
+    manifest_path = args.out_root / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
     print("Saved manifest to", manifest_path, flush=True)
 

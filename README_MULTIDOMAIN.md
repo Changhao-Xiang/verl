@@ -7,13 +7,13 @@ Codebase for academic multimodal multi-domain RLVR and capability merging (Mix R
 - `verl/`: Patched `verl` core package (Qwen3.5 FSDP2/vLLM/OPD/cu129 compatibility fixes).
 - `cluster_env/`: Shared `cu129` environment lockfile (`pyproject.toml`, `uv.lock`), compatibility patch (`compat.patch`), and `activate.sh` / `setup.sh` / `run.sh`.
 - `cluster_env/vero-multidomain/`: Multi-domain RL & capability merging pipeline:
-  - `vero_system_prompt.txt`: Unified Vero `<think>...</think><answer>...</answer>` system prompt.
+  - `vero_system_prompt.txt`: Unified post-`</think>` system prompt (`<think>...</think>` followed directly by the final answer, using `\boxed{}` for concise answers and omitting it for open-ended/IF).
   - `vero_reward/`: Upstream Vero reward verifier package.
-  - `reward_vero.py`, `reward_vero_worker.py`, `reward_vero_async.py`: Unified Vero template reward (`0.8 * acc + 0.2 * format`), supporting continuous scores and programmatic IF grading.
-  - `build_mix_dataset.py`: Builds balanced 3-domain Vero-prompted train/val parquet mixes.
-  - `serve_qwen35_vllm.sh`, `run_rejection_sampling.py`: DP vLLM serving + 8× Thinking-mode rejection sampling & image pre-resizing.
+  - `reward_vero.py`, `reward_vero_worker.py`, `reward_vero_async.py`: Unified post-`</think>` reward (`0.8 * acc + 0.2 * format`, no `<answer>` wrapper required), supporting continuous scores and programmatic IF grading.
+  - `build_mix_dataset.py`: Builds 3-domain Vero-prompted train/val parquet mixes (supports `--per-domain-train 0` for all 36,107 rows).
+  - `serve_qwen35_vllm.sh`, `run_rejection_sampling.py`, `run_rs_job.sh`: End-to-end DP vLLM serving + N× Thinking-mode rejection sampling (with abort-response guard, per-category QA sample logging, local compile cache, and automatic vLLM cleanup) & image pre-resizing.
   - `train_mix_4gpu.sh`: Multi-GPU GRPO training launcher.
-  - `activate.sh`: Portable `cu129` environment activation across Ubuntu 22.04/24.04 nodes.
+  - `activate.sh`: Portable `cu129` environment activation across Ubuntu 22.04/24.04 nodes (exports `NLTK_DATA` / `NLTK_DATA_PATH` from `$VERL_VENV_DIR/nltk_data` for `punkt_tab` IF verifiers).
 - `dataset/`: Dataset preparation scripts (`prepare_vero_by_category.py`, `prepare_multimodal_eval.py`, `prepare_opd_data.py`) and manifests.
 - `scripts/`: Upstream `verl` helper scripts.
 

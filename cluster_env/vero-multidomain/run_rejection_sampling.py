@@ -36,8 +36,9 @@ THIS_DIR = Path(__file__).resolve().parent
 if str(THIS_DIR) not in sys.path:
     sys.path.insert(0, str(THIS_DIR))
 
-SRC_MIX_DIR = Path("/home/zfs01/xiangch/datasets/train/Vero-600k/verl_3domain_vero/mix_train")
-OUT_ROOT = Path("/home/zfs01/xiangch/datasets/train/Vero-600k/verl_3domain_vero_filtered")
+_DATA_ROOT = Path(os.environ.get("VERL_DATA_ROOT", "/home/zfs01/xiangch/datasets"))
+SRC_MIX_DIR = _DATA_ROOT / "train/Vero-600k/verl_3domain_vero/mix_train"
+OUT_ROOT = _DATA_ROOT / "train/Vero-600k/verl_3domain_vero_filtered"
 WORK_DIR = Path(os.environ.get("VERL_OUTPUT_ROOT", "/home/zfs01/xiangch/outputs/verl")) / "vero_rs_qwen35_4b"
 
 
@@ -143,12 +144,29 @@ def wait_for_endpoints(endpoints: list[str], timeout_s: int = 600) -> None:
             time.sleep(5)
 
 
+def _resolve_results_path(args) -> Path:
+    if args.results_file:
+        return Path(args.results_file)
+    return Path(args.work_dir) / f"rollout_{args.n}x_results.jsonl"
+
+
 async def run_rollouts(args) -> None:
     endpoints = [ep.rstrip("/") for ep in args.endpoints]
     wait_for_endpoints(endpoints, timeout_s=args.wait_ready_s)
 
-    WORK_DIR.mkdir(parents=True, exist_ok=True)
-    results_path = WORK_DIR / "rollout_8x_results.jsonl"
+    work_dir = Path(args.work_dir)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    results_path = _resolve_results_path(args)
+    results_path.parent.mkdir(parents=True, exist_ok=True)
+    sample_out_path = work_dir / "sample_outputs.jsonl"
+    sample_cat_counts: Counter = Counter()
+    if sample_out_path.exists():
+        with sample_out_path.open("r", encoding="utf-8") as sf:
+            for line in sf:
+                try:
+                    sample_cat_counts[json.loads(line).get("category", "unknown")] += 1
+                except Exception:
+                    pass
 
     done_ids: set[str] = set()
     if results_path.exists():
@@ -164,26 +182,38 @@ async def run_rollouts(args) -> None:
                     continue
     print(f"Resuming: {len(done_ids)} samples already scored in {results_path}", flush=True)
 
-    train_files = sorted(glob.glob(str(SRC_MIX_DIR / "train-*.parquet")))
-    assert train_files, f"No train-*.parquet found in {SRC_MIX_DIR}"
+    src_dir = Path(args.src_dir)
+    train_files = sorted(glob.glob(str(src_dir / "train-*.parquet")))
+    assert train_files, f"No train-*.parquet found in {src_dir}"
 
-    sem = asyncio.Semaphore(args.concurrency)
+    per_ep_conc = args.per_endpoint_concurrency or max(1, args.concurrency // len(endpoints))
+    total_conc = per_ep_conc * len(endpoints)
+    ep_queue: asyncio.Queue[str] = asyncio.Queue()
+    for _ in range(per_ep_conc):
+        for ep in endpoints:
+            ep_queue.put_nowait(ep)
+    prep_sem = asyncio.Semaphore(max(16, total_conc))
+    print(
+        f"Endpoints: {endpoints} | per_endpoint_concurrency={per_ep_conc} "
+        f"(total={total_conc} prompts, {per_ep_conc * args.n} seqs/GPU)",
+        flush=True,
+    )
+
     write_lock = asyncio.Lock()
     scorer_pool = ProcessPoolExecutor(max_workers=args.scorer_workers, initializer=_init_scorer)
     loop = asyncio.get_running_loop()
 
     stats = Counter()
     t0 = time.time()
-    rr_counter = 0
 
     timeout = aiohttp.ClientTimeout(total=args.request_timeout_s)
-    connector = aiohttp.TCPConnector(limit=args.concurrency * 2)
+    connector = aiohttp.TCPConnector(limit=total_conc * 2)
 
     async with aiohttp.ClientSession(timeout=timeout, connector=connector) as session:
         out_f = results_path.open("a", encoding="utf-8")
 
-        async def process_one(uid: str, row: dict, ep: str):
-            async with sem:
+        async def process_one(uid: str, row: dict):
+            async with prep_sem:
                 messages = await loop.run_in_executor(
                     None,
                     build_openai_messages,
@@ -191,82 +221,106 @@ async def run_rollouts(args) -> None:
                     row["images"][0]["bytes"],
                     args.max_pixels,
                 )
-                payload = {
-                    "model": args.model_name,
-                    "messages": messages,
-                    "n": args.n,
-                    "max_tokens": args.max_tokens,
-                    # Official Qwen3.5-4B Thinking Mode (general tasks)
-                    "temperature": args.temperature,
-                    "top_p": args.top_p,
-                    "top_k": args.top_k,
-                    "min_p": args.min_p,
-                    "presence_penalty": args.presence_penalty,
-                    "repetition_penalty": args.repetition_penalty,
-                    "chat_template_kwargs": {"enable_thinking": True},
-                }
-                choices = None
-                last_err = None
-                for attempt in range(3):
-                    try:
-                        async with session.post(f"{ep}/chat/completions", json=payload) as resp:
-                            if resp.status == 200:
-                                data = await resp.json()
-                                choices = data["choices"]
-                                break
-                            last_err = f"HTTP {resp.status}: {(await resp.text())[:200]}"
-                    except Exception as exc:
-                        last_err = f"{type(exc).__name__}: {exc}"
-                    await asyncio.sleep(2 * (attempt + 1))
+            payload = {
+                "model": args.model_name,
+                "messages": messages,
+                "n": args.n,
+                "max_tokens": args.max_tokens,
+                # Official Qwen3.5-4B Thinking Mode (general tasks)
+                "temperature": args.temperature,
+                "top_p": args.top_p,
+                "top_k": args.top_k,
+                "min_p": args.min_p,
+                "presence_penalty": args.presence_penalty,
+                "repetition_penalty": args.repetition_penalty,
+                "chat_template_kwargs": {"enable_thinking": True},
+            }
+            choices = None
+            comp_tokens = 0
+            last_err = None
+            last_ep = ""
+            for attempt in range(3):
+                ep = await ep_queue.get()
+                last_ep = ep
+                try:
+                    async with session.post(f"{ep}/chat/completions", json=payload) as resp:
+                        if resp.status == 200:
+                            data = await resp.json()
+                            choices = data["choices"]
+                            comp_tokens = int((data.get("usage") or {}).get("completion_tokens") or 0)
+                            break
+                        last_err = f"HTTP {resp.status}: {(await resp.text())[:200]}"
+                except Exception as exc:
+                    last_err = f"{type(exc).__name__}: {exc}"
+                finally:
+                    ep_queue.put_nowait(ep)
+                await asyncio.sleep(2 * (attempt + 1))
 
-                if choices is None:
-                    print(f"[ERR] uid={uid} ep={ep}: {last_err}", flush=True)
-                    stats["errors"] += 1
-                    return
+            if choices is None:
+                print(f"[ERR] uid={uid} ep={last_ep}: {last_err}", flush=True)
+                stats["errors"] += 1
+                return
 
-                texts = [reconstruct_full_response(c) for c in choices]
-                finish_reasons = [c.get("finish_reason") for c in choices]
-                ei = dict(row["extra_info"] or {})
-                gt = str(row["reward_model"]["ground_truth"])
-                scores, accs, fmts = await loop.run_in_executor(
-                    scorer_pool,
-                    _score_batch_item,
-                    (row["data_source"], gt, ei, texts),
-                )
-                decision = classify_keep(accs, args.n)
-                cat = ei.get("vero_category") or row.get("ability") or "unknown"
-                record = {
-                    "uid": uid,
-                    "id": row["id"],
-                    "category": cat,
-                    "data_source": row["data_source"],
-                    "reward_type": ei.get("reward_type"),
-                    "scores": scores,
-                    "accuracies": accs,
-                    "formats": fmts,
-                    "finish_reasons": finish_reasons,
-                    "mean_score": round(sum(scores) / len(scores), 6),
-                    "mean_acc": round(sum(accs) / len(accs), 6),
-                    "mean_fmt": round(sum(fmts) / len(fmts), 6),
-                    "decision": decision,
-                }
-                async with write_lock:
-                    out_f.write(json.dumps(record, ensure_ascii=False) + "\n")
-                    out_f.flush()
-                    stats["done"] += 1
-                    stats[f"{cat}:{decision}"] += 1
-                    if stats["done"] % 100 == 0:
-                        elapsed = time.time() - t0
-                        rate = stats["done"] / max(elapsed, 1e-3)
-                        print(
-                            f"[PROGRESS] session_done={stats['done']} total_done={len(done_ids) + stats['done']} "
-                            f"rate={rate:.2f} prompts/s ({rate * args.n:.1f} rollouts/s) "
-                            f"errors={stats['errors']} counts={dict(sorted((k,v) for k,v in stats.items() if ':' in k))}",
-                            flush=True,
-                        )
+            texts = [reconstruct_full_response(c) for c in choices]
+            finish_reasons = [c.get("finish_reason") for c in choices]
+            if any(fr == "abort" for fr in finish_reasons):
+                print(f"[ERR] uid={uid} ep={last_ep}: aborted completion finish_reasons={finish_reasons}", flush=True)
+                stats["errors"] += 1
+                return
+            ei = dict(row["extra_info"] or {})
+            gt = str(row["reward_model"]["ground_truth"])
+            scores, accs, fmts = await loop.run_in_executor(
+                scorer_pool,
+                _score_batch_item,
+                (row["data_source"], gt, ei, texts),
+            )
+            decision = classify_keep(accs, args.n)
+            cat = ei.get("vero_category") or row.get("ability") or "unknown"
+            record = {
+                "uid": uid,
+                "id": row["id"],
+                "category": cat,
+                "data_source": row["data_source"],
+                "reward_type": ei.get("reward_type"),
+                "scores": scores,
+                "accuracies": accs,
+                "formats": fmts,
+                "finish_reasons": finish_reasons,
+                "completion_tokens": comp_tokens,
+                "mean_score": round(sum(scores) / len(scores), 6),
+                "mean_acc": round(sum(accs) / len(accs), 6),
+                "mean_fmt": round(sum(fmts) / len(fmts), 6),
+                "decision": decision,
+            }
+            async with write_lock:
+                out_f.write(json.dumps(record, ensure_ascii=False) + "\n")
+                out_f.flush()
+                if args.save_sample_outputs_per_cat > 0 and sample_cat_counts[cat] < args.save_sample_outputs_per_cat:
+                    sample_cat_counts[cat] += 1
+                    sample_rec = dict(record)
+                    sample_rec["ground_truth"] = gt
+                    sample_rec["extra_info"] = {
+                        k: v for k, v in ei.items() if k in ("reward_type", "vero_category", "instructions", "kwargs", "question")
+                    }
+                    sample_rec["texts"] = texts
+                    with sample_out_path.open("a", encoding="utf-8") as sf:
+                        sf.write(json.dumps(sample_rec, ensure_ascii=False) + "\n")
+                stats["done"] += 1
+                stats["comp_tokens"] += comp_tokens
+                stats[f"{cat}:{decision}"] += 1
+                if stats["done"] % 50 == 0:
+                    elapsed = time.time() - t0
+                    rate = stats["done"] / max(elapsed, 1e-3)
+                    tok_s = stats["comp_tokens"] / max(elapsed, 1e-3)
+                    print(
+                        f"[PROGRESS] session_done={stats['done']} total_done={len(done_ids) + stats['done']} "
+                        f"rate={rate:.2f} prompts/s ({rate * args.n:.1f} rollouts/s, {tok_s:.0f} tok/s) "
+                        f"errors={stats['errors']} counts={dict(sorted((k,v) for k,v in stats.items() if ':' in k))}",
+                        flush=True,
+                    )
 
         pending: set[asyncio.Task] = set()
-        max_inflight = args.concurrency * 2
+        max_inflight = total_conc + 16
         scheduled = 0
 
         for shard_idx, fpath in enumerate(train_files):
@@ -280,9 +334,7 @@ async def run_rollouts(args) -> None:
                         continue
                     if args.limit and scheduled >= args.limit:
                         break
-                    ep = endpoints[rr_counter % len(endpoints)]
-                    rr_counter += 1
-                    task = asyncio.create_task(process_one(uid, r, ep))
+                    task = asyncio.create_task(process_one(uid, r))
                     pending.add(task)
                     task.add_done_callback(pending.discard)
                     scheduled += 1
@@ -303,7 +355,7 @@ async def run_rollouts(args) -> None:
 
 
 def export_filtered_parquets(args) -> None:
-    results_path = WORK_DIR / "rollout_8x_results.jsonl"
+    results_path = _resolve_results_path(args)
     assert results_path.exists(), f"Missing {results_path}"
 
     records: dict[str, dict] = {}
@@ -315,7 +367,9 @@ def export_filtered_parquets(args) -> None:
             rec = json.loads(line)
             records[rec["uid"]] = rec
 
-    train_files = sorted(glob.glob(str(SRC_MIX_DIR / "train-*.parquet")))
+    src_dir = Path(args.src_dir)
+    out_root = Path(args.out_root)
+    train_files = sorted(glob.glob(str(src_dir / "train-*.parquet")))
     schema = pq.ParquetFile(train_files[0]).schema_arrow
 
     summary = {
@@ -329,11 +383,11 @@ def export_filtered_parquets(args) -> None:
         summary["per_category"][cat][f"exact_pass_{k_pass}_of_{args.n}"] += 1
 
     # Write filtered parquets: mix_train + per-category folders, resizing images <= max_pixels for fast future loading.
-    OUT_ROOT.mkdir(parents=True, exist_ok=True)
+    out_root.mkdir(parents=True, exist_ok=True)
     writers = {}
-    out_dirs = {"mix_train": OUT_ROOT / "mix_train"}
+    out_dirs = {"mix_train": out_root / "mix_train"}
     for cat in ("counting_grounding_search", "stem", "captioning_IF"):
-        out_dirs[cat] = OUT_ROOT / cat
+        out_dirs[cat] = out_root / cat
     for d in out_dirs.values():
         d.mkdir(parents=True, exist_ok=True)
         for old in d.glob("train-*.parquet"):
@@ -378,6 +432,11 @@ def export_filtered_parquets(args) -> None:
     for w in writers.values():
         w.close()
 
+    src_val = src_dir.parent / "mix_val"
+    dst_val = out_root / "mix_val"
+    if src_val.is_dir() and not dst_val.exists() and not dst_val.is_symlink():
+        dst_val.symlink_to(os.path.relpath(src_val, out_root))
+
     out_summary = {
         "total_scored": summary["total_scored"],
         "kept_counts": dict(kept_counts),
@@ -394,13 +453,17 @@ def export_filtered_parquets(args) -> None:
             "enable_thinking": True,
         },
     }
-    (OUT_ROOT / "rejection_sampling_summary.json").write_text(json.dumps(out_summary, indent=2) + "\n")
+    (out_root / "rejection_sampling_summary.json").write_text(json.dumps(out_summary, indent=2) + "\n")
     print("[EXPORT_DONE]", json.dumps(out_summary, indent=2), flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--endpoints", nargs="+", default=["http://127.0.0.1:18400/v1", "http://127.0.0.1:18401/v1"])
+    parser.add_argument("--src-dir", type=Path, default=SRC_MIX_DIR)
+    parser.add_argument("--out-root", type=Path, default=OUT_ROOT)
+    parser.add_argument("--work-dir", type=Path, default=WORK_DIR)
+    parser.add_argument("--results-file", type=str, default="", help="Override output jsonl path (default: <work_dir>/rollout_<n>x_results.jsonl).")
     parser.add_argument("--model-name", default="qwen35-4b")
     parser.add_argument("--n", type=int, default=8)
     parser.add_argument("--max-tokens", type=int, default=12288)
@@ -412,11 +475,13 @@ def main():
     parser.add_argument("--presence-penalty", type=float, default=1.5)
     parser.add_argument("--repetition-penalty", type=float, default=1.0)
     parser.add_argument("--max-pixels", type=int, default=262144)
-    parser.add_argument("--concurrency", type=int, default=24)
+    parser.add_argument("--concurrency", type=int, default=56)
+    parser.add_argument("--per-endpoint-concurrency", type=int, default=0, help="If >0, overrides concurrency//len(endpoints).")
     parser.add_argument("--scorer-workers", type=int, default=8)
-    parser.add_argument("--request-timeout-s", type=int, default=600)
+    parser.add_argument("--request-timeout-s", type=int, default=1200)
     parser.add_argument("--wait-ready-s", type=int, default=600)
-    parser.add_argument("--limit", type=int, default=0, help="Optional cap for smoke testing (0 = all 21,000).")
+    parser.add_argument("--save-sample-outputs-per-cat", type=int, default=10, help="Save up to K full rollout texts per category to sample_outputs.jsonl for QA.")
+    parser.add_argument("--limit", type=int, default=0, help="Optional cap for smoke testing (0 = all rows).")
     parser.add_argument("--export-only", action="store_true")
     parser.add_argument("--skip-export", action="store_true")
     args = parser.parse_args()

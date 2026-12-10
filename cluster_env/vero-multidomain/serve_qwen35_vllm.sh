@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
 # Launch DP=N independent tp=1 vLLM OpenAI servers for Qwen3.5-4B (one per GPU).
 # Example:
-#   SERVE_GPUS=1,7 BASE_PORT=18400 bash serve_qwen35_vllm.sh
+#   SERVE_GPUS=6,7 BASE_PORT=18400 bash cluster_env/vero-multidomain/serve_qwen35_vllm.sh
 set -euo pipefail
 
 this_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$this_dir/activate.sh"
 
 MODEL="${SERVE_MODEL:-/home/zfs02/model/Qwen3.5-4B}"
-GPUS_CSV="${SERVE_GPUS:-${CUDA_VISIBLE_DEVICES:-1,7}}"
+GPUS_CSV="${SERVE_GPUS:-${CUDA_VISIBLE_DEVICES:-6,7}}"
 BASE_PORT="${BASE_PORT:-18400}"
 LOG_DIR="${SERVE_LOG_DIR:-$VERL_OUTPUT_ROOT/vero_rs_qwen35_4b/vllm_logs}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-16384}"
-GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.88}"
-ENFORCE_EAGER="${ENFORCE_EAGER:-auto}"
+GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.90}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-256}"
+MAX_NUM_BATCHED_TOKENS="${MAX_NUM_BATCHED_TOKENS:-32768}"
+ENFORCE_EAGER="${ENFORCE_EAGER:-false}"
+EXTRA_VLLM_ARGS="${EXTRA_VLLM_ARGS:-}"
 
 mkdir -p "$LOG_DIR"
 IFS=, read -ra gpu_list <<< "$GPUS_CSV"
@@ -33,11 +36,12 @@ CHECK
 eager_flag=()
 if [[ "$ENFORCE_EAGER" == "true" ]]; then
   eager_flag=(--enforce-eager)
-elif [[ "$ENFORCE_EAGER" == "auto" ]]; then
-  cap="$("$PYTHON_BIN" -c "import torch; print(torch.cuda.get_device_capability(${gpu_list[0]})[0])" 2>/dev/null || echo 0)"
-  if [[ "$cap" -ge 12 ]]; then
-    eager_flag=(--enforce-eager)
-  fi
+fi
+
+extra_flags=()
+if [[ -n "$EXTRA_VLLM_ARGS" ]]; then
+  # shellcheck disable=SC2206
+  extra_flags=($EXTRA_VLLM_ARGS)
 fi
 
 pids=()
@@ -47,7 +51,7 @@ for i in "${!gpu_list[@]}"; do
   port=$((BASE_PORT + i))
   log="$LOG_DIR/vllm_gpu${gpu}_port${port}.log"
   pidfile="$LOG_DIR/vllm_gpu${gpu}_port${port}.pid"
-  echo "Launching vLLM on GPU $gpu -> http://127.0.0.1:$port (log: $log)"
+  echo "Launching vLLM on GPU $gpu -> http://127.0.0.1:$port (max_num_seqs=$MAX_NUM_SEQS, eager=$ENFORCE_EAGER, log: $log)"
   CUDA_VISIBLE_DEVICES="$gpu" nohup setsid "$PYTHON_BIN" -m vllm.entrypoints.openai.api_server \
     --model "$MODEL" \
     --served-model-name qwen35-4b \
@@ -57,12 +61,13 @@ for i in "${!gpu_list[@]}"; do
     --dtype bfloat16 \
     --max-model-len "$MAX_MODEL_LEN" \
     --gpu-memory-utilization "$GPU_MEM_UTIL" \
-    --max-num-seqs 128 \
-    --max-num-batched-tokens 16384 \
+    --max-num-seqs "$MAX_NUM_SEQS" \
+    --max-num-batched-tokens "$MAX_NUM_BATCHED_TOKENS" \
     --enable-prefix-caching \
     --limit-mm-per-prompt '{"image": 1, "video": 0}' \
     --mm-processor-kwargs '{"size": {"shortest_edge": 65536, "longest_edge": 262144}}' \
     "${eager_flag[@]}" \
+    "${extra_flags[@]}" \
     > "$log" 2>&1 < /dev/null &
   pid=$!
   echo "$pid" > "$pidfile"
