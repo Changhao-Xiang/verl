@@ -15,6 +15,11 @@ _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
+from vero_reward.eval_benchmarks import (
+    EVAL_BOXED_REWARD_TYPES,
+    EVAL_REWARD_TYPES,
+    grade_eval_benchmark,
+)
 from vero_reward.math_verify_reward_type_boxed import (
     _BOXED_REWARD_TYPES,
     _extract_boxed_contents,
@@ -62,7 +67,26 @@ def compute_score(data_source, solution_str, ground_truth, extra_info=None, **kw
             "format": 0.0,
         }
 
+    raw_reward_type = str(info.get("reward_type") or "").strip().lower()
+    if raw_reward_type in EVAL_REWARD_TYPES:
+        accuracy = float(grade_eval_benchmark(raw_reward_type, answer_text, str(ground_truth), info))
+        if not think_text:
+            formatting = 0.0
+        elif raw_reward_type in EVAL_BOXED_REWARD_TYPES:
+            boxed = _extract_boxed_contents(answer_text)
+            formatting = 1.0 if (boxed and boxed[-1].strip()) else 0.5
+        else:
+            formatting = 1.0
+        # For OOD eval benchmarks, expose pure accuracy as `score` so verl's
+        # `val-core/<data_source>/reward/mean@1` directly tracks benchmark accuracy.
+        return {
+            "score": float(accuracy),
+            "accuracy": float(accuracy),
+            "format": float(formatting),
+        }
+
     reward_type = _extract_reward_type(info)
+
     accuracy = float(
         _vero_acc_reward(
             predict_str=answer_text,

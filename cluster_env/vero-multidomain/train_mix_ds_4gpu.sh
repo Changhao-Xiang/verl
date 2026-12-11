@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 4-GPU Balanced 3-Domain Mixed RL: GRPO + Dynamic Sampling (filter_groups), n=4, max_resp=8192, KL=off.
-# Uses local /tmp Inductor/Triton cache, CUDA-graph + prefix-caching vLLM rollout, and balanced 10,614-prompt dataset.
+# 4-GPU Balanced 3-Domain Mixed RL: GRPO + Dynamic Sampling (filter_groups), bsz=64, gen_bsz=128, n=4, max_resp=8192, KL=off.
+# Logs to console + SwanLab; validates every 20 steps on in-domain mix_val + OOD (ZoomBench, MathVision_testmini, MM-IFEval-500-lite).
 set -euo pipefail
 ulimit -c 0
 
@@ -16,18 +16,36 @@ ngpus=${#selected_gpus[@]}
 
 model="${VERO_MODEL:-/home/zfs02/model/Qwen3.5-4B}"
 data_root="${VERO_DATA_ROOT:-$VERL_DATA_ROOT/train/Vero-600k/verl_3domain_vero_balanced_ds}"
+ood_val_dir="${VERO_OOD_VAL_DIR:-$VERL_DATA_ROOT/eval/verl_val_ood_3domain}"
 
 exp_name="${VERO_EXPERIMENT_NAME:-mixed-rl-ds-qwen35-4b-n4-8k}"
 ckpt_dir="${VERO_CKPT_DIR:-$VERL_CKPT_ROOT/$exp_name}"
 out_dir="${VERO_OUT_DIR:-$VERL_OUTPUT_ROOT/$exp_name}"
 mkdir -p "$ckpt_dir" "$out_dir"
 
+# Store SwanLab local logs on shared ZFS rather than local /home.
+export SWANLAB_LOG_DIR="${SWANLAB_LOG_DIR:-$out_dir/swanlog}"
+export SWANLAB_MODE="${SWANLAB_MODE:-cloud}"
+mkdir -p "$SWANLAB_LOG_DIR"
+
 train_files="$("$PYTHON_BIN" -c "import glob, json; fs=sorted(glob.glob('$data_root/mix_train/train-*.parquet')); assert fs, 'No train parquet'; print(json.dumps(fs))")"
-val_files="$("$PYTHON_BIN" -c "import glob, json; fs=sorted(glob.glob('$data_root/mix_val/val-*.parquet')); assert fs, 'No val parquet'; print(json.dumps(fs))")"
+val_files="$("$PYTHON_BIN" - "$data_root" "$ood_val_dir" <<'PY'
+import glob, json, os, sys
+data_root, ood_val_dir = sys.argv[1], sys.argv[2]
+fs = sorted(glob.glob(os.path.join(data_root, "mix_val", "val-*.parquet")))
+assert fs, f"No in-domain val parquet in {data_root}/mix_val"
+if ood_val_dir:
+    for name in ("val_zoombench.parquet", "val_mathvision_testmini.parquet", "val_mm_ifeval_lite.parquet"):
+        p = os.path.join(ood_val_dir, name)
+        assert os.path.isfile(p), f"Missing OOD val parquet: {p}"
+        fs.append(p)
+print(json.dumps(fs))
+PY
+)"
 
 echo "[train_mix_ds_4gpu] exp=$exp_name gpus=$CUDA_VISIBLE_DEVICES (n=$ngpus)"
-echo "[train_mix_ds_4gpu] data_root=$data_root"
-echo "[train_mix_ds_4gpu] ckpt_dir=$ckpt_dir out_dir=$out_dir"
+echo "[train_mix_ds_4gpu] data_root=$data_root ood_val_dir=$ood_val_dir"
+echo "[train_mix_ds_4gpu] ckpt_dir=$ckpt_dir out_dir=$out_dir swanlog=$SWANLAB_LOG_DIR"
 
 # Verify target GPUs are idle before launch (skip if already verified by nju-gpu-cluster).
 if [[ "${SKIP_IDLE_CHECK:-0}" != "1" ]]; then
@@ -53,8 +71,8 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   +algorithm.filter_groups.max_num_gen_batches=10 \
   data.train_files="$train_files" \
   data.val_files="$val_files" \
-  data.train_batch_size=32 \
-  +data.gen_batch_size=48 \
+  data.train_batch_size=64 \
+  +data.gen_batch_size=128 \
   data.val_batch_size=64 \
   data.max_prompt_length=4096 \
   data.max_response_length=8192 \
@@ -122,7 +140,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   reward.num_workers=8 \
   reward.custom_reward_function.path="$this_dir/reward_vero_async.py" \
   reward.custom_reward_function.name=compute_score_async \
-  trainer.logger='[console]' \
+  trainer.logger='[console,swanlab]' \
   trainer.project_name=vero-multidomain \
   trainer.experiment_name="$exp_name" \
   trainer.n_gpus_per_node="$ngpus" \
@@ -130,7 +148,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   trainer.val_before_train=False \
   trainer.save_freq=50 \
   trainer.max_actor_ckpt_to_keep=null \
-  trainer.test_freq=50 \
+  trainer.test_freq=20 \
   trainer.total_training_steps=null \
   trainer.total_epochs=1 \
   trainer.resume_mode=auto \
