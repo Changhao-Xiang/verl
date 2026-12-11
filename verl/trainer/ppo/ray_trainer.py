@@ -1435,6 +1435,17 @@ class RayPPOTrainer:
         )
         next_step_profile = False
 
+        filter_groups_cfg = self.config.algorithm.get("filter_groups", None)
+        filter_groups_enable = bool(filter_groups_cfg and filter_groups_cfg.get("enable", False))
+        accum_batch = None
+        num_prompt_in_batch = 0
+        num_gen_batches = 0
+        total_gen_prompts_in_step = 0
+        step_gen_time = 0.0
+        step_reward_time = 0.0
+        last_saved_step = 0
+        last_val_step = 0
+
         for epoch in range(current_epoch, self.config.trainer.total_epochs):
             for batch_dict in self.train_dataloader:
                 if hasattr(self.actor_rollout_wg, "async_calls_finalize_fn_exec"):
@@ -1484,7 +1495,8 @@ class RayPPOTrainer:
                         if curr_step_profile:
                             self.llm_server_manager.start_profile()
                         combined_gen_output = self.async_rollout_manager.generate_sequences(combined_gen_batch)
-                        self.checkpoint_manager.sleep_replicas()
+                        if not filter_groups_enable:
+                            self.checkpoint_manager.sleep_replicas()
                         if curr_step_profile:
                             self.llm_server_manager.stop_profile()
 
@@ -1515,6 +1527,98 @@ class RayPPOTrainer:
 
                     if "response_mask" not in batch.batch.keys():
                         batch.batch["response_mask"] = compute_response_mask(batch)
+
+                    if filter_groups_enable:
+                        with marked_timer("reward", timing_raw, color="yellow"):
+                            if self.use_rm and "rm_scores" not in batch.batch.keys():
+                                batch_reward = self._compute_reward_colocate(batch)
+                                batch = batch.union(batch_reward)
+                            gen_reward_tensor, gen_reward_extra = extract_reward(batch)
+
+                        step_gen_time += timing_raw.get("gen", 0.0)
+                        step_reward_time += timing_raw.get("reward", 0.0)
+
+                        metric_name = filter_groups_cfg.get("metric") or "seq_final_reward"
+                        if metric_name in ("seq_final_reward", "seq_reward", "score"):
+                            metric_vals = gen_reward_tensor.sum(dim=-1).detach().cpu().tolist()
+                        elif metric_name in gen_reward_extra:
+                            metric_vals = [float(x) for x in gen_reward_extra[metric_name]]
+                        elif metric_name == "acc" and "accuracy" in gen_reward_extra:
+                            metric_vals = [float(x) for x in gen_reward_extra["accuracy"]]
+                        else:
+                            raise ValueError(
+                                f"filter_groups.metric={metric_name!r} not found in reward_extra_infos_dict "
+                                f"keys={list(gen_reward_extra.keys())}"
+                            )
+
+                        prompt_uid2metric_vals = defaultdict(list)
+                        for uid, mval in zip(batch.non_tensor_batch["uid"], metric_vals, strict=True):
+                            prompt_uid2metric_vals[uid].append(mval)
+
+                        kept_prompt_uids = [
+                            uid
+                            for uid, vals in prompt_uid2metric_vals.items()
+                            if len(vals) == 1 or float(np.std(vals)) > 0.0
+                        ]
+                        num_gen_batches += 1
+                        total_gen_prompts_in_step += len(prompt_uid2metric_vals)
+                        num_prompt_in_batch += len(kept_prompt_uids)
+
+                        if kept_prompt_uids:
+                            kept_uid_set = set(kept_prompt_uids)
+                            kept_traj_idxs = [
+                                idx for idx, uid in enumerate(batch.non_tensor_batch["uid"]) if uid in kept_uid_set
+                            ]
+                            kept_batch = batch.select_idxs(kept_traj_idxs)
+                            # Keep only concat-consistent meta_info keys across generation draws
+                            kept_batch.meta_info = {
+                                k: v
+                                for k, v in kept_batch.meta_info.items()
+                                if k in ("temperature", "reward_extra_keys", "metrics")
+                            }
+                            accum_batch = kept_batch if accum_batch is None else DataProto.concat([accum_batch, kept_batch])
+
+                        target_prompt_bsz = self.config.data.train_batch_size
+                        max_num_gen_batches = int(filter_groups_cfg.get("max_num_gen_batches", 0) or 0)
+                        if num_prompt_in_batch < target_prompt_bsz:
+                            print(
+                                f"[filter_groups] step={self.global_steps} gen_batch={num_gen_batches} "
+                                f"kept={num_prompt_in_batch}/{target_prompt_bsz} "
+                                f"(gen_prompts={total_gen_prompts_in_step})",
+                                flush=True,
+                            )
+                            if max_num_gen_batches <= 0 or num_gen_batches < max_num_gen_batches:
+                                print(f"{num_gen_batches=}. Keep generating...", flush=True)
+                                continue
+                            else:
+                                self.checkpoint_manager.sleep_replicas()
+                                raise ValueError(
+                                    f"{num_gen_batches=} >= {max_num_gen_batches=}."
+                                    + " Generated too many. Please check if your data are too difficult."
+                                    + " You could also try set max_num_gen_batches=0 to enable endless trials."
+                                )
+                        else:
+                            batch = accum_batch.slice(0, target_prompt_bsz * rollout_n)
+
+                        self.checkpoint_manager.sleep_replicas()
+                        metrics.update(
+                            {
+                                "filter_groups/num_gen_batches": num_gen_batches,
+                                "filter_groups/gen_prompts": total_gen_prompts_in_step,
+                                "filter_groups/kept_prompts_raw": num_prompt_in_batch,
+                                "filter_groups/kept_prompts_used": len(batch) // rollout_n,
+                                "filter_groups/kept_prompt_ratio": num_prompt_in_batch / max(total_gen_prompts_in_step, 1),
+                            }
+                        )
+                        timing_raw["gen"] = step_gen_time
+                        timing_raw["reward"] = step_reward_time
+                        accum_batch = None
+                        num_prompt_in_batch = 0
+                        num_gen_batches = 0
+                        total_gen_prompts_in_step = 0
+                        step_gen_time = 0.0
+                        step_reward_time = 0.0
+
                     # Balance the number of valid tokens across DP ranks.
                     # NOTE: This usually changes the order of data in the `batch`,
                     # which won't affect the advantage calculation (since it's based on uid),
@@ -1531,14 +1635,18 @@ class RayPPOTrainer:
                             continue
                         images_seqlens_all.extend(multi_modal_input["images_seqlens"].tolist())
                     batch.meta_info["images_seqlens"] = images_seqlens_all
-                    with marked_timer("reward", timing_raw, color="yellow"):
-                        # compute reward model score
-                        if self.use_rm and "rm_scores" not in batch.batch.keys():
-                            batch_reward = self._compute_reward_colocate(batch)
-                            batch = batch.union(batch_reward)
-
-                        # extract reward_tensor and reward_extra_infos_dict for training
+                    if filter_groups_enable:
+                        # Re-extract reward views aligned with post-balance_batch order
                         reward_tensor, reward_extra_infos_dict = extract_reward(batch)
+                    else:
+                        with marked_timer("reward", timing_raw, color="yellow"):
+                            # compute reward model score
+                            if self.use_rm and "rm_scores" not in batch.batch.keys():
+                                batch_reward = self._compute_reward_colocate(batch)
+                                batch = batch.union(batch_reward)
+
+                            # extract reward_tensor and reward_extra_infos_dict for training
+                            reward_tensor, reward_extra_infos_dict = extract_reward(batch)
 
                     # Operating Mode Selection:
                     # - Bypass mode: Sets old_log_probs = rollout_log_probs (2 policies: π_rollout, π_θ)
@@ -1689,6 +1797,7 @@ class RayPPOTrainer:
                                 print("Force saving checkpoint: ESI instance expiration approaching.")
                             with marked_timer("save_checkpoint", timing_raw, color="green"):
                                 self._save_checkpoint()
+                            last_saved_step = self.global_steps
 
                         # update weights from trainer to rollout
                         with marked_timer("update_weights", timing_raw, color="red"):
@@ -1714,6 +1823,7 @@ class RayPPOTrainer:
                 ):
                     with marked_timer("testing", timing_raw, color="green"):
                         val_metrics: dict = self._validate()
+                        last_val_step = self.global_steps
                         if is_last_step:
                             last_val_metrics = val_metrics
                     metrics.update(val_metrics)
@@ -1792,5 +1902,30 @@ class RayPPOTrainer:
                     # The dataset may be changed after each training batch
                     self.train_dataset.on_batch_end(batch=batch)
 
+        # Save final checkpoint and run final validation when training ends by epoch exhaustion
+        # (e.g. under filter_groups dynamic sampling where 1 epoch finishes before total_training_steps).
+        completed_steps = self.global_steps - 1
+        if completed_steps > 0:
+            if filter_groups_enable and accum_batch is not None:
+                self.checkpoint_manager.sleep_replicas()
+            if self.config.trainer.save_freq > 0 and last_saved_step != completed_steps:
+                self.global_steps = completed_steps
+                self._save_checkpoint()
+                if self.config.trainer.test_freq > 0 and last_val_step != completed_steps:
+                    self.checkpoint_manager.update_weights(self.global_steps)
+                    val_metrics = self._validate()
+                    last_val_metrics = val_metrics
+                    logger.log(data=val_metrics, step=self.global_steps)
+                    pprint(f"Final validation metrics: {last_val_metrics}")
+            elif self.config.trainer.test_freq > 0 and last_val_step != completed_steps:
+                self.global_steps = completed_steps
+                val_metrics = self._validate()
+                last_val_metrics = val_metrics
+                logger.log(data=val_metrics, step=self.global_steps)
+                pprint(f"Final validation metrics: {last_val_metrics}")
+
+        if hasattr(self.actor_rollout_wg, "async_calls_finalize_fn_exec"):
+            self.actor_rollout_wg.async_calls_finalize_fn_exec(blocking=True)
         # Ensure dump executor is shut down when training loop ends without reaching is_last_step
         self._shutdown_dump_executor()
+        progress_bar.close()

@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# 4-GPU Balanced 3-Domain Mixed RL: GRPO + Dynamic Sampling (filter_groups), n=4, max_resp=8192, KL=off.
+# Uses local /tmp Inductor/Triton cache, CUDA-graph + prefix-caching vLLM rollout, and balanced 10,614-prompt dataset.
+set -euo pipefail
+ulimit -c 0
+
+this_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+code_root="$(cd "$this_dir/../.." && pwd)"
+
+# Keep Triton/Inductor compile caches on fast local disk rather than NFS.
+export VERL_CACHE_ROOT="${VERL_CACHE_ROOT:-/tmp/verl-cu129-cache-${USER:-xiangch}}"
+source "$this_dir/activate.sh"
+
+IFS=, read -ra selected_gpus <<< "$CUDA_VISIBLE_DEVICES"
+ngpus=${#selected_gpus[@]}
+
+model="${VERO_MODEL:-/home/zfs02/model/Qwen3.5-4B}"
+data_root="${VERO_DATA_ROOT:-$VERL_DATA_ROOT/train/Vero-600k/verl_3domain_vero_balanced_ds}"
+
+exp_name="${VERO_EXPERIMENT_NAME:-mixed-rl-ds-qwen35-4b-n4-8k}"
+ckpt_dir="${VERO_CKPT_DIR:-$VERL_CKPT_ROOT/$exp_name}"
+out_dir="${VERO_OUT_DIR:-$VERL_OUTPUT_ROOT/$exp_name}"
+mkdir -p "$ckpt_dir" "$out_dir"
+
+train_files="$("$PYTHON_BIN" -c "import glob, json; fs=sorted(glob.glob('$data_root/mix_train/train-*.parquet')); assert fs, 'No train parquet'; print(json.dumps(fs))")"
+val_files="$("$PYTHON_BIN" -c "import glob, json; fs=sorted(glob.glob('$data_root/mix_val/val-*.parquet')); assert fs, 'No val parquet'; print(json.dumps(fs))")"
+
+echo "[train_mix_ds_4gpu] exp=$exp_name gpus=$CUDA_VISIBLE_DEVICES (n=$ngpus)"
+echo "[train_mix_ds_4gpu] data_root=$data_root"
+echo "[train_mix_ds_4gpu] ckpt_dir=$ckpt_dir out_dir=$out_dir"
+
+# Verify target GPUs are idle before launch (skip if already verified by nju-gpu-cluster).
+if [[ "${SKIP_IDLE_CHECK:-0}" != "1" ]]; then
+  "$PYTHON_BIN" - "$CUDA_VISIBLE_DEVICES" <<'CHECK'
+import subprocess, sys
+for line in subprocess.check_output(
+    ["nvidia-smi", "-i", sys.argv[1], "--query-gpu=index,memory.used,utilization.gpu", "--format=csv,noheader,nounits"],
+    text=True,
+).splitlines():
+    idx, mem, util = map(int, line.split(","))
+    assert mem < 1000 and util < 5, f"GPU {idx} busy: {mem} MiB / {util}%"
+print("Target GPUs verified idle:", sys.argv[1], flush=True)
+CHECK
+fi
+
+cd "$code_root"
+exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
+  algorithm.adv_estimator=grpo \
+  algorithm.use_kl_in_reward=False \
+  algorithm.norm_adv_by_std_in_grpo=True \
+  +algorithm.filter_groups.enable=True \
+  +algorithm.filter_groups.metric=accuracy \
+  +algorithm.filter_groups.max_num_gen_batches=10 \
+  data.train_files="$train_files" \
+  data.val_files="$val_files" \
+  data.train_batch_size=32 \
+  +data.gen_batch_size=48 \
+  data.val_batch_size=64 \
+  data.max_prompt_length=4096 \
+  data.max_response_length=8192 \
+  data.filter_overlong_prompts=True \
+  data.filter_overlong_prompts_workers=8 \
+  data.truncation=error \
+  +data.apply_chat_template_kwargs.enable_thinking=True \
+  data.image_key=images \
+  data.image_patch_size=16 \
+  data.seed=42 \
+  +data.mm_processor_kwargs.size.shortest_edge=65536 \
+  +data.mm_processor_kwargs.size.longest_edge=262144 \
+  actor_rollout_ref.model.path="$model" \
+  actor_rollout_ref.model.use_remove_padding=False \
+  actor_rollout_ref.model.enable_gradient_checkpointing=True \
+  +actor_rollout_ref.model.override_config.attn_implementation=sdpa \
+  actor_rollout_ref.actor.strategy=fsdp2 \
+  actor_rollout_ref.actor.optim.lr=1e-6 \
+  actor_rollout_ref.actor.optim.weight_decay=0.01 \
+  actor_rollout_ref.actor.ppo_mini_batch_size=32 \
+  actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=1 \
+  actor_rollout_ref.actor.ppo_epochs=1 \
+  actor_rollout_ref.actor.use_dynamic_bsz=False \
+  actor_rollout_ref.actor.entropy_coeff=0 \
+  actor_rollout_ref.actor.clip_ratio=0.2 \
+  actor_rollout_ref.actor.clip_ratio_low=0.2 \
+  actor_rollout_ref.actor.clip_ratio_high=0.28 \
+  actor_rollout_ref.actor.loss_agg_mode=token-mean \
+  actor_rollout_ref.actor.use_kl_loss=False \
+  actor_rollout_ref.actor.fsdp_config.use_torch_compile=False \
+  actor_rollout_ref.actor.fsdp_config.fsdp_size="$ngpus" \
+  actor_rollout_ref.actor.fsdp_config.entropy_from_logits_with_chunking=True \
+  actor_rollout_ref.actor.fsdp_config.entropy_checkpointing=True \
+  actor_rollout_ref.actor.fsdp_config.param_offload=True \
+  actor_rollout_ref.actor.fsdp_config.optimizer_offload=True \
+  actor_rollout_ref.actor.checkpoint.save_contents='[model,optimizer,extra]' \
+  actor_rollout_ref.actor.checkpoint.load_contents='[model,optimizer,extra]' \
+  actor_rollout_ref.rollout.name=vllm \
+  actor_rollout_ref.rollout.mode=async \
+  actor_rollout_ref.rollout.tensor_model_parallel_size=1 \
+  actor_rollout_ref.rollout.gpu_memory_utilization=0.80 \
+  actor_rollout_ref.rollout.enforce_eager=False \
+  actor_rollout_ref.rollout.n=4 \
+  actor_rollout_ref.rollout.temperature=1.0 \
+  actor_rollout_ref.rollout.top_p=0.95 \
+  actor_rollout_ref.rollout.top_k=20 \
+  actor_rollout_ref.rollout.max_model_len=12288 \
+  actor_rollout_ref.rollout.max_num_batched_tokens=16384 \
+  actor_rollout_ref.rollout.max_num_seqs=64 \
+  actor_rollout_ref.rollout.agent.num_workers=8 \
+  actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=1 \
+  actor_rollout_ref.rollout.calculate_log_probs=False \
+  actor_rollout_ref.rollout.logprobs_mode=raw_logprobs \
+  actor_rollout_ref.rollout.enable_prefix_caching=True \
+  actor_rollout_ref.rollout.free_cache_engine=True \
+  +actor_rollout_ref.rollout.limit_images=1 \
+  +actor_rollout_ref.rollout.engine_kwargs.vllm.mm_processor_kwargs.size.shortest_edge=65536 \
+  +actor_rollout_ref.rollout.engine_kwargs.vllm.mm_processor_kwargs.size.longest_edge=262144 \
+  +actor_rollout_ref.rollout.engine_kwargs.vllm.mm_processor_cache_gb=0 \
+  actor_rollout_ref.rollout.val_kwargs.temperature=0.7 \
+  actor_rollout_ref.rollout.val_kwargs.top_p=0.95 \
+  actor_rollout_ref.rollout.val_kwargs.top_k=20 \
+  actor_rollout_ref.rollout.val_kwargs.do_sample=True \
+  actor_rollout_ref.rollout.val_kwargs.n=1 \
+  reward.num_workers=8 \
+  reward.custom_reward_function.path="$this_dir/reward_vero_async.py" \
+  reward.custom_reward_function.name=compute_score_async \
+  trainer.logger='[console]' \
+  trainer.project_name=vero-multidomain \
+  trainer.experiment_name="$exp_name" \
+  trainer.n_gpus_per_node="$ngpus" \
+  trainer.nnodes=1 \
+  trainer.val_before_train=False \
+  trainer.save_freq=50 \
+  trainer.max_actor_ckpt_to_keep=null \
+  trainer.test_freq=50 \
+  trainer.total_training_steps=null \
+  trainer.total_epochs=1 \
+  trainer.resume_mode=auto \
+  trainer.default_local_dir="$ckpt_dir" \
+  trainer.rollout_data_dir="$out_dir/rollouts" \
+  trainer.validation_data_dir="$out_dir/validation" \
+  ray_kwargs.ray_init.num_cpus=32 \
+  +ray_kwargs.ray_init.runtime_env.py_executable=null \
+  +ray_kwargs.ray_init.address=local \
+  +ray_kwargs.ray_init.include_dashboard=False \
+  +ray_kwargs.ray_init.object_store_memory=4294967296 \
+  +ray_kwargs.ray_init._temp_dir="/tmp/verl-vero-mix3-ds-${BASHPID}" \
+  +ray_kwargs.ray_init._node_ip_address=127.0.0.1 \
+  "$@"
