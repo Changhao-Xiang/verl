@@ -27,7 +27,7 @@ Codebase for academic multimodal multi-domain RLVR and capability merging (Mix R
 
 Code lives locally on MacBook and in this GitHub repository, synced per-job as an isolated snapshot via `nju-gpu-cluster`. Server-side storage under `/home/zfs01/xiangch` is decoupled by role:
 
-- **Environments (`uv`)**: `/home/zfs01/xiangch/envs/verl-cu129` (auto-detected by `activate.sh`, with fallback to legacy `.venv-opd-vqa-cu129`)
+- **Environments (`uv`)**: `/home/zfs01/xiangch/envs/verl-cu129` (auto-detected by `activate.sh`)
 - **Base models**: `/home/zfs02/model/...` and `/home/zfs01/xiangch/models/...`
 - **Datasets**: `/home/zfs01/xiangch/datasets/...`
 - **Checkpoints (weights + optimizer states)**: `/home/zfs01/xiangch/checkpoints/verl/<exp_name>`

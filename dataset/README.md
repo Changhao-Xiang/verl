@@ -75,7 +75,6 @@ MathVision 题目的 `data_source=MathVision`，现有 verl 默认 reward 分发
 ## 重现与校验
 
 ```bash
-cd /home/zfs01/xiangch/verl
 uv run --python 3.12 --with pyarrow --with pillow dataset/prepare_opd_data.py
 uv run --python 3.12 --with pyarrow --with pillow dataset/prepare_multimodal_eval.py
 ```

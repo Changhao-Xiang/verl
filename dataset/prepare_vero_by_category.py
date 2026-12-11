@@ -4,17 +4,17 @@ into streaming, sharded verl-format parquet files.
 
 Examples:
   # 1) Download & convert all 6 categories (requires active HF network/proxy):
-  bash /home/zfs01/xiangch/verl/cluster_env/run.sh \
-    python /home/zfs01/xiangch/verl/dataset/prepare_vero_by_category.py --download
+  bash cluster_env/run.sh \
+    python dataset/prepare_vero_by_category.py --download
 
   # 2) Download & convert selected categories only:
-  bash /home/zfs01/xiangch/verl/cluster_env/run.sh \
-    python /home/zfs01/xiangch/verl/dataset/prepare_vero_by_category.py \
+  bash cluster_env/run.sh \
+    python dataset/prepare_vero_by_category.py \
     --download --categories stem counting_grounding_search spatial_action captioning_IF
 
   # 3) Convert already-downloaded raw parquet files only (offline):
-  bash /home/zfs01/xiangch/verl/cluster_env/run.sh \
-    python /home/zfs01/xiangch/verl/dataset/prepare_vero_by_category.py --convert-only
+  bash cluster_env/run.sh \
+    python dataset/prepare_vero_by_category.py --convert-only
 """
 
 import argparse

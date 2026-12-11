@@ -12,15 +12,8 @@ export VERL_DATA_ROOT="${VERL_DATA_ROOT:-$ZFS_USER_ROOT/datasets}"
 export VERL_CKPT_ROOT="${VERL_CKPT_ROOT:-$ZFS_USER_ROOT/checkpoints/verl}"
 export VERL_OUTPUT_ROOT="${VERL_OUTPUT_ROOT:-$ZFS_USER_ROOT/outputs/verl}"
 
-# Prefer the standalone uv environment under $ZFS_USER_ROOT/envs/verl-cu129,
-# falling back to the legacy location during transition.
-if [[ -n "${VERL_VENV_DIR:-}" ]]; then
-  _venv="$VERL_VENV_DIR"
-elif [[ -d "$ZFS_USER_ROOT/envs/verl-cu129" ]]; then
-  _venv="$ZFS_USER_ROOT/envs/verl-cu129"
-else
-  _venv="$ZFS_USER_ROOT/verl/.venv-opd-vqa-cu129"
-fi
+# Standalone uv environment under $ZFS_USER_ROOT/envs/verl-cu129.
+_venv="${VERL_VENV_DIR:-$ZFS_USER_ROOT/envs/verl-cu129}"
 export VERL_VENV_DIR="$_venv"
 
 # Always prepend snapshot code root ahead of site-packages so local/snapshot edits win.
@@ -42,8 +35,6 @@ fi
 
 if [[ -d "$_venv/uv-tools" ]]; then
   export PATH="$_venv/uv-tools:$PATH"
-elif [[ -d "$ZFS_USER_ROOT/verl/.venvs/uv-tools" ]]; then
-  export PATH="$ZFS_USER_ROOT/verl/.venvs/uv-tools:$PATH"
 fi
 export UV_PROJECT_ENVIRONMENT="$_venv"
 export UV_NO_SYNC=1
@@ -61,8 +52,6 @@ fi
 
 if [[ -d "$_venv/python-dev-cu129/extracted/usr/include" ]]; then
   export CPATH="$_venv/python-dev-cu129/extracted/usr/include:$_venv/python-dev-cu129/extracted/usr/include/python3.12:${CPATH:-}"
-elif [[ -d "$ZFS_USER_ROOT/verl/.venvs/python-dev-cu129/extracted/usr/include" ]]; then
-  export CPATH="$ZFS_USER_ROOT/verl/.venvs/python-dev-cu129/extracted/usr/include:$ZFS_USER_ROOT/verl/.venvs/python-dev-cu129/extracted/usr/include/python3.12:${CPATH:-}"
 fi
 
 export CUDA_DEVICE_ORDER=PCI_BUS_ID

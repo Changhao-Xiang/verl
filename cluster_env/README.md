@@ -1,33 +1,32 @@
 # verl 共享 cu129 环境
 
-2026-10-07 起只保留 `/home/zfs01/xiangch/verl/.venv-opd-vqa-cu129`，默认激活和重建入口统一使用这套环境。
+服务器端虚拟环境统一位于 `/home/zfs01/xiangch/envs/verl-cu129`（源码由本地 MacBook 维护，提交任务时通过 `nju-gpu-cluster` 自动同步代码快照）。
 
-固定依赖：Python 3.12、PyTorch 2.11.0+cu129、vLLM 0.20.0+cu129、Transformers 5.6.2、TensorDict 0.10.0。默认源码为 `.venvs/verl-vqa-v0.8.0`，CUDA Toolkit 为 `/home/nfs04/cuda_tools/cuda-12.9`。
+固定依赖：Python 3.12、PyTorch 2.11.0+cu129、vLLM 0.20.0+cu129、Transformers 5.6.2、TensorDict 0.10.0；CUDA Toolkit 为 `/home/nfs04/cuda_tools/cuda-12.9`。
 
 ## 使用
 
+在代码快照或仓库根目录执行：
+
 ```bash
-cd /home/zfs01/xiangch/verl
 source cluster_env/activate.sh
 python -c 'import torch, verl; print(torch.__version__, torch.version.cuda, verl.__file__)'
 ```
 
-也可以从任意目录运行：
+也可以通过封装脚本运行单条命令：
 
 ```bash
-bash /home/zfs01/xiangch/verl/cluster_env/run.sh python -m verl.trainer.main_ppo --help
+bash cluster_env/run.sh python -m verl.trainer.main_ppo --help
 ```
 
-训练时显式设置 `CUDA_VISIBLE_DEVICES` 和配置里的 GPU 数量。`vero-multidomain/` 脚本默认使用 `VERO_GPUS`。
+训练时显式设置 `CUDA_VISIBLE_DEVICES` 和配置里的 GPU 数量。`vero-multidomain/` 脚本默认读取 `VERO_GPUS` 或 `nju-gpu-cluster` 注入的 `CUDA_VISIBLE_DEVICES`。
 
 ## 重建与检查
 
 ```bash
-bash /home/zfs01/xiangch/verl/cluster_env/setup.sh
-/home/zfs01/xiangch/verl/.venvs/uv-tools/uv pip check \
-    --python /home/zfs01/xiangch/verl/.venv-opd-vqa-cu129/bin/python
+bash cluster_env/setup.sh
+/home/zfs01/xiangch/envs/verl-cu129/uv-tools/uv pip check \
+    --python /home/zfs01/xiangch/envs/verl-cu129/bin/python
 ```
 
-`setup.sh` 直接使用本目录的 `pyproject.toml`、`uv.lock`（`--frozen`）和 `compat.patch` 完成环境重建与补丁校验。只在没有任务使用环境时重建。不要在项目根目录执行普通 `uv sync`：根目录的官方锁文件对应另一套 CUDA/PyTorch 依赖。日常使用激活后的 `python` 或 `run.sh`，避免自动同步。
-
-`.venvs/` 保留运行需要的源码、Python 头文件和 uv 工具；它不是额外的 Python 虚拟环境。缓存会在后续运行时重新生成。当前实验脚本位于 `vero-multidomain/`。
+`setup.sh` 直接使用本目录的 `pyproject.toml` 和 `uv.lock`（`--frozen`）重建 `/home/zfs01/xiangch/envs/verl-cu129`。只在没有任务使用环境时重建。不要在项目根目录执行普通 `uv sync`：根目录的官方锁文件对应另一套 CUDA/PyTorch 依赖。日常使用激活后的 `python` 或 `run.sh`，避免自动同步。
