@@ -74,7 +74,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   data.train_batch_size=64 \
   +data.gen_batch_size=128 \
   data.val_batch_size=64 \
-  data.max_prompt_length=4096 \
+  data.max_prompt_length=8192 \
   data.max_response_length=8192 \
   data.filter_overlong_prompts=True \
   data.filter_overlong_prompts_workers=8 \
@@ -84,7 +84,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   data.image_patch_size=16 \
   data.seed=42 \
   +data.mm_processor_kwargs.size.shortest_edge=65536 \
-  +data.mm_processor_kwargs.size.longest_edge=262144 \
+  +data.mm_processor_kwargs.size.longest_edge=16777216 \
   actor_rollout_ref.model.path="$model" \
   actor_rollout_ref.model.use_remove_padding=False \
   actor_rollout_ref.model.enable_gradient_checkpointing=True \
@@ -119,7 +119,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   actor_rollout_ref.rollout.temperature=1.0 \
   actor_rollout_ref.rollout.top_p=0.95 \
   actor_rollout_ref.rollout.top_k=20 \
-  actor_rollout_ref.rollout.max_model_len=12288 \
+  actor_rollout_ref.rollout.max_model_len=16384 \
   actor_rollout_ref.rollout.max_num_batched_tokens=16384 \
   actor_rollout_ref.rollout.max_num_seqs=64 \
   actor_rollout_ref.rollout.agent.num_workers=8 \
@@ -130,7 +130,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   actor_rollout_ref.rollout.free_cache_engine=True \
   +actor_rollout_ref.rollout.limit_images=1 \
   +actor_rollout_ref.rollout.engine_kwargs.vllm.mm_processor_kwargs.size.shortest_edge=65536 \
-  +actor_rollout_ref.rollout.engine_kwargs.vllm.mm_processor_kwargs.size.longest_edge=262144 \
+  +actor_rollout_ref.rollout.engine_kwargs.vllm.mm_processor_kwargs.size.longest_edge=16777216 \
   +actor_rollout_ref.rollout.engine_kwargs.vllm.mm_processor_cache_gb=0 \
   actor_rollout_ref.rollout.val_kwargs.temperature=0.7 \
   actor_rollout_ref.rollout.val_kwargs.top_p=0.95 \

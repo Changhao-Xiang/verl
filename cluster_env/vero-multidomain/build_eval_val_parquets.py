@@ -7,7 +7,7 @@
 
 Uses the exact Arrow schema of `verl_3domain_vero/mix_val` so `RLHFDataset` can
 concatenate `mix_val` and all OOD eval parquets cleanly without schema conflicts.
-Images are pre-resized to `<= 262,144` px JPEG (matching `mm_processor_kwargs.longest_edge`).
+Images are capped at `<= 16,777,216` px JPEG (matching Qwen3.5's `mm_processor_kwargs.longest_edge`).
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def load_system_prompt() -> str:
     return (_THIS_DIR / "vero_system_prompt.txt").read_text(encoding="utf-8").strip()
 
 
-def resize_image_obj(img_obj: Any, max_pixels: int = 262144) -> bytes:
+def resize_image_obj(img_obj: Any, max_pixels: int = 16777216) -> bytes:
     if isinstance(img_obj, dict) and img_obj.get("bytes") is not None:
         raw = img_obj["bytes"]
         im = Image.open(io.BytesIO(raw))
@@ -269,7 +269,7 @@ def main():
     parser.add_argument("--eval-root", type=Path, default=_DATA_ROOT / "eval")
     parser.add_argument("--schema-src", type=Path, default=_SCHEMA_SRC_DEFAULT)
     parser.add_argument("--out-dir", type=Path, default=_OUT_DIR_DEFAULT)
-    parser.add_argument("--max-pixels", type=int, default=262144)
+    parser.add_argument("--max-pixels", type=int, default=16777216)
     args = parser.parse_args()
 
     t0 = time.time()

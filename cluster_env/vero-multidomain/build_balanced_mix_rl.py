@@ -13,7 +13,7 @@ Selection policy (deterministic, seed=42):
   * captioning_IF: all `drop_all_wrong` (771) + 2,767 `nz_var` keep (`max(acc) > min(acc)`)
   * counting_grounding_search: 771 `drop_all_wrong` + 2,767 stratified `keep` (1/4, 2/4, 3/4)
 
-Outputs pre-resized (<=262,144 px) shuffled & domain-interleaved parquets under:
+Outputs pre-resized (<=16,777,216 px) shuffled & domain-interleaved parquets under:
   /home/zfs01/xiangch/datasets/train/Vero-600k/verl_3domain_vero_balanced_ds/
 """
 
@@ -45,7 +45,7 @@ _RS_JSONL_DEFAULT = (
 CATEGORIES = ("counting_grounding_search", "stem", "captioning_IF")
 
 
-def resize_image_bytes(raw_bytes: bytes, max_pixels: int = 262144) -> bytes:
+def resize_image_bytes(raw_bytes: bytes, max_pixels: int = 16777216) -> bytes:
     with Image.open(io.BytesIO(raw_bytes)) as im:
         im = im.convert("RGB")
         if im.width * im.height > max_pixels:
@@ -158,7 +158,7 @@ def main():
     parser.add_argument("--out-root", type=Path, default=_OUT_ROOT_DEFAULT)
     parser.add_argument("--per-domain", type=int, default=0, help="Target prompts per domain (<=0 = auto anchor on smallest domain).")
     parser.add_argument("--hard-cap", type=int, default=0, help="Max all_wrong prompts for larger domains (<=0 = match captioning_IF all_wrong).")
-    parser.add_argument("--max-pixels", type=int, default=262144)
+    parser.add_argument("--max-pixels", type=int, default=16777216)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
