@@ -7,8 +7,16 @@ ulimit -c 0
 this_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 code_root="$(cd "$this_dir/../.." && pwd)"
 
-# Keep Triton/Inductor compile caches on fast local disk rather than NFS.
-export VERL_CACHE_ROOT="${VERL_CACHE_ROOT:-/tmp/verl-cu129-cache-${USER:-xiangch}}"
+# Keep Triton/Inductor compile caches on local /tmp only when >= 20 GiB free (else fall back to ZFS).
+if [[ -z "${VERL_CACHE_ROOT:-}" ]]; then
+  _tmp_avail_gb="$(df -BG --output=avail /tmp 2>/dev/null | tail -n 1 | tr -dc '0-9' || echo 0)"
+  if [[ "${_tmp_avail_gb:-0}" -ge 20 ]]; then
+    export VERL_CACHE_ROOT="/tmp/verl-cu129-cache-${USER:-xiangch}"
+  fi
+fi
+# On shared multi-tenant nodes where other users hold 75-85% of host RAM, Ray's default
+# node-wide 95% OOM monitor falsely SIGTERMs workers during 4-rank model init.
+export RAY_memory_monitor_refresh_ms="${RAY_memory_monitor_refresh_ms:-0}"
 source "$this_dir/activate.sh"
 
 IFS=, read -ra selected_gpus <<< "$CUDA_VISIBLE_DEVICES"
