@@ -1229,8 +1229,12 @@ class FSDPEngineWithLMHead(FSDPEngine):
                     cu_seqlens = input_ids.offsets()
                     seq_lengths = cu_seqlens.diff()
                     starts = torch.zeros_like(seq_lengths, dtype=torch.int64)
-                    logits = torch.nested.narrow(logits, 1, starts, seq_lengths, layout=torch.jagged)
-                    logits_rmpad = torch.cat([t for t in logits.unbind()])
+                    if logits.shape[0] == 1 and int(seq_lengths[0].item()) == logits.shape[1]:
+                        # Zero-copy view for micro_batch_size=1 avoids duplicating ~7 GiB logits + grad tensors.
+                        logits_rmpad = logits.squeeze(0)
+                    else:
+                        logits = torch.nested.narrow(logits, 1, starts, seq_lengths, layout=torch.jagged)
+                        logits_rmpad = torch.cat([t for t in logits.unbind()])
                     input_ids_rmpad_rolled = output_args["input_ids_rmpad_rolled"]
                     if os.environ.get("VL_OPD_STUDENT_TOP16") == "1":
                         from qwen35_student_top16 import logits_outputs
