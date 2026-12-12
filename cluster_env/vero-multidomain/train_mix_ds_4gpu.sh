@@ -29,7 +29,9 @@ ood_val_dir="${VERO_OOD_VAL_DIR:-$VERL_DATA_ROOT/eval/verl_val_ood_3domain}"
 exp_name="${VERO_EXPERIMENT_NAME:-mixed-rl-ds-qwen35-4b-n4-8k}"
 ckpt_dir="${VERO_CKPT_DIR:-$VERL_CKPT_ROOT/$exp_name}"
 out_dir="${VERO_OUT_DIR:-$VERL_OUTPUT_ROOT/$exp_name}"
-mkdir -p "$ckpt_dir" "$out_dir"
+ray_tmp_dir="${VERO_RAY_TMP_DIR:-$ZFS_USER_ROOT/ray_tmp/r-${BASHPID}}"
+ray_spill_dir="${VERO_RAY_SPILL_DIR:-$ZFS_USER_ROOT/ray_tmp/spill-${BASHPID}}"
+mkdir -p "$ckpt_dir" "$out_dir" "$ray_tmp_dir" "$ray_spill_dir"
 
 # Store SwanLab local logs on shared ZFS rather than local /home.
 export SWANLAB_LOG_DIR="${SWANLAB_LOG_DIR:-$out_dir/swanlog}"
@@ -54,6 +56,7 @@ PY
 echo "[train_mix_ds_4gpu] exp=$exp_name gpus=$CUDA_VISIBLE_DEVICES (n=$ngpus)"
 echo "[train_mix_ds_4gpu] data_root=$data_root ood_val_dir=$ood_val_dir"
 echo "[train_mix_ds_4gpu] ckpt_dir=$ckpt_dir out_dir=$out_dir swanlog=$SWANLAB_LOG_DIR"
+echo "[train_mix_ds_4gpu] ray_tmp_dir=$ray_tmp_dir ray_spill_dir=$ray_spill_dir"
 
 # Verify target GPUs are idle before launch (skip if already verified by nju-gpu-cluster).
 if [[ "${SKIP_IDLE_CHECK:-0}" != "1" ]]; then
@@ -167,7 +170,8 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   +ray_kwargs.ray_init.runtime_env.py_executable=null \
   +ray_kwargs.ray_init.address=local \
   +ray_kwargs.ray_init.include_dashboard=False \
-  +ray_kwargs.ray_init.object_store_memory=4294967296 \
-  +ray_kwargs.ray_init._temp_dir="/tmp/verl-vero-mix3-ds-${BASHPID}" \
+  +ray_kwargs.ray_init.object_store_memory=17179869184 \
+  +ray_kwargs.ray_init._temp_dir="$ray_tmp_dir" \
+  +ray_kwargs.ray_init.object_spilling_directory="$ray_spill_dir" \
   +ray_kwargs.ray_init._node_ip_address=127.0.0.1 \
   "$@"
