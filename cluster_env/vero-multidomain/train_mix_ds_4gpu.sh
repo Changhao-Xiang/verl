@@ -89,6 +89,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   data.max_response_length=8192 \
   data.filter_overlong_prompts=True \
   data.filter_overlong_prompts_workers=8 \
+  data.dataloader_num_workers=0 \
   data.truncation=error \
   +data.apply_chat_template_kwargs.enable_thinking=True \
   data.image_key=images \
@@ -133,7 +134,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   actor_rollout_ref.rollout.max_model_len=16384 \
   actor_rollout_ref.rollout.max_num_batched_tokens=16384 \
   actor_rollout_ref.rollout.max_num_seqs=64 \
-  actor_rollout_ref.rollout.agent.num_workers=8 \
+  actor_rollout_ref.rollout.agent.num_workers=2 \
   actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=1 \
   actor_rollout_ref.rollout.calculate_log_probs=False \
   actor_rollout_ref.rollout.logprobs_mode=raw_logprobs \
@@ -148,7 +149,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   actor_rollout_ref.rollout.val_kwargs.top_k=20 \
   actor_rollout_ref.rollout.val_kwargs.do_sample=True \
   actor_rollout_ref.rollout.val_kwargs.n=1 \
-  reward.num_workers=8 \
+  reward.num_workers=4 \
   reward.custom_reward_function.path="$this_dir/reward_vero_async.py" \
   reward.custom_reward_function.name=compute_score_async \
   trainer.logger='[console,swanlab]' \
@@ -170,7 +171,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   +ray_kwargs.ray_init.runtime_env.py_executable=null \
   +ray_kwargs.ray_init.address=local \
   +ray_kwargs.ray_init.include_dashboard=False \
-  +ray_kwargs.ray_init.object_store_memory=17179869184 \
+  +ray_kwargs.ray_init.object_store_memory=8589934592 \
   +ray_kwargs.ray_init._temp_dir="$ray_tmp_dir" \
   +ray_kwargs.ray_init.object_spilling_directory="$ray_spill_dir" \
   +ray_kwargs.ray_init._node_ip_address=127.0.0.1 \
