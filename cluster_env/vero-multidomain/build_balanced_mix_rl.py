@@ -83,18 +83,29 @@ def stratified_sample(items: list[dict], k: int, key_fn, rng: random.Random) -> 
     return chosen
 
 
-def select_uids(records: list[dict], target_per_domain: int | None, hard_cap: int | None, seed: int) -> tuple[dict[str, dict], dict]:
+def select_uids(
+    records: list[dict],
+    target_per_domain: int | None,
+    hard_cap: int | None,
+    seed: int,
+    keep_only: bool = False,
+) -> tuple[dict[str, dict], dict]:
     rng = random.Random(seed)
     by_cat: dict[str, list[dict]] = defaultdict(list)
     for rec in records:
-        if rec["decision"] != "drop_all_correct":
+        if keep_only:
+            if rec["decision"] == "keep":
+                by_cat[rec["category"]].append(rec)
+        elif rec["decision"] != "drop_all_correct":
             by_cat[rec["category"]].append(rec)
 
     if target_per_domain is None or target_per_domain <= 0:
         target_per_domain = min(len(by_cat[c]) for c in CATEGORIES)
 
     # Default hard (all_wrong) cap for over-represented domains matches captioning_IF's full all_wrong count
-    if hard_cap is None or hard_cap <= 0:
+    if keep_only:
+        hard_cap = 0
+    elif hard_cap is None or hard_cap <= 0:
         if_all_wrong = sum(1 for r in by_cat["captioning_IF"] if r["decision"] == "drop_all_wrong")
         hard_cap = min(if_all_wrong, target_per_domain)
 
@@ -158,13 +169,20 @@ def main():
     parser.add_argument("--out-root", type=Path, default=_OUT_ROOT_DEFAULT)
     parser.add_argument("--per-domain", type=int, default=0, help="Target prompts per domain (<=0 = auto anchor on smallest domain).")
     parser.add_argument("--hard-cap", type=int, default=0, help="Max all_wrong prompts for larger domains (<=0 = match captioning_IF all_wrong).")
+    parser.add_argument("--keep-only", action="store_true", help="Keep only Phase-0 `keep` (0 < acc < 1) prompts; drop both all_correct and all_wrong.")
     parser.add_argument("--max-pixels", type=int, default=16777216)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
     t0 = time.time()
     records = [json.loads(l) for l in args.rs_jsonl.open("r", encoding="utf-8") if l.strip()]
-    selected, cat_stats = select_uids(records, args.per_domain or None, args.hard_cap or None, args.seed)
+    selected, cat_stats = select_uids(
+        records,
+        args.per_domain or None,
+        args.hard_cap or None,
+        args.seed,
+        keep_only=args.keep_only,
+    )
     print(f"Selected {len(selected)} total prompts across 3 domains:", json.dumps(cat_stats, indent=2), flush=True)
 
     train_files = sorted(glob.glob(str(args.src_dir / "train-*.parquet")))
@@ -223,7 +241,12 @@ def main():
         dst_val.symlink_to(os.path.relpath(src_val, args.out_root))
 
     manifest = {
-        "purpose": "1:1:1 balanced 3-domain Mix RL dataset for GRPO + Dynamic Sampling (drops 4/4 all_correct, keeps active nz_var + hard 0/4 all_wrong)",
+        "purpose": (
+            "1:1:1 balanced 3-domain pure-keep RL dataset for standard GRPO (0 < acc < 1 only)"
+            if args.keep_only
+            else "1:1:1 balanced 3-domain Mix RL dataset for GRPO + Dynamic Sampling (drops 4/4 all_correct, keeps active nz_var + hard 0/4 all_wrong)"
+        ),
+        "keep_only": args.keep_only,
         "source_rs_jsonl": str(args.rs_jsonl),
         "source_mix_dir": str(args.src_dir),
         "seed": args.seed,
