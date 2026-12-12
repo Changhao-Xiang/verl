@@ -118,14 +118,14 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   actor_rollout_ref.actor.fsdp_config.fsdp_size="$ngpus" \
   actor_rollout_ref.actor.fsdp_config.entropy_from_logits_with_chunking=True \
   actor_rollout_ref.actor.fsdp_config.entropy_checkpointing=True \
-  actor_rollout_ref.actor.fsdp_config.param_offload=True \
-  actor_rollout_ref.actor.fsdp_config.optimizer_offload=True \
+  actor_rollout_ref.actor.fsdp_config.param_offload=False \
+  actor_rollout_ref.actor.fsdp_config.optimizer_offload=False \
   actor_rollout_ref.actor.checkpoint.save_contents='[model,optimizer,extra]' \
   actor_rollout_ref.actor.checkpoint.load_contents='[model,optimizer,extra]' \
   actor_rollout_ref.rollout.name=vllm \
   actor_rollout_ref.rollout.mode=async \
   actor_rollout_ref.rollout.tensor_model_parallel_size=1 \
-  actor_rollout_ref.rollout.gpu_memory_utilization=0.80 \
+  actor_rollout_ref.rollout.gpu_memory_utilization=0.55 \
   actor_rollout_ref.rollout.enforce_eager=False \
   actor_rollout_ref.rollout.n=4 \
   actor_rollout_ref.rollout.temperature=1.0 \
@@ -134,7 +134,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   actor_rollout_ref.rollout.max_model_len=16384 \
   actor_rollout_ref.rollout.max_num_batched_tokens=16384 \
   actor_rollout_ref.rollout.max_num_seqs=64 \
-  actor_rollout_ref.rollout.agent.num_workers=2 \
+  actor_rollout_ref.rollout.agent.num_workers=1 \
   actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=1 \
   actor_rollout_ref.rollout.calculate_log_probs=False \
   actor_rollout_ref.rollout.logprobs_mode=raw_logprobs \
@@ -171,7 +171,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   +ray_kwargs.ray_init.runtime_env.py_executable=null \
   +ray_kwargs.ray_init.address=local \
   +ray_kwargs.ray_init.include_dashboard=False \
-  +ray_kwargs.ray_init.object_store_memory=8589934592 \
+  +ray_kwargs.ray_init.object_store_memory=4294967296 \
   +ray_kwargs.ray_init._temp_dir="$ray_tmp_dir" \
   +ray_kwargs.ray_init.object_spilling_directory="$ray_spill_dir" \
   +ray_kwargs.ray_init._node_ip_address=127.0.0.1 \
