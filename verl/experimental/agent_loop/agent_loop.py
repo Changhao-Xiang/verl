@@ -28,6 +28,7 @@ and is designed to be fully replaceable by other agent frameworks such as:
 """
 
 import asyncio
+import gc
 import logging
 import os
 import random
@@ -545,24 +546,31 @@ class AgentLoopWorker:
         # NOTE: __do_sample__ is an internal per-sample override used by REMAX combined rollout.
         # Do not forward it to concrete agent loops, which may reject unknown kwargs.
         per_sample_do_sample = batch.non_tensor_batch.get("__do_sample__")
-        tasks = []
-        for i in range(len(batch)):
-            trace_this_sample = i in traced_indices
-            kwargs = {k: v[i] for k, v in batch.non_tensor_batch.items() if k != "__do_sample__"}
-            sample_sampling_params = dict(sampling_params)
-            if not validate and per_sample_do_sample is not None and not bool(per_sample_do_sample[i]):
-                apply_greedy_sampling_params(sample_sampling_params)
-            tasks.append(
-                asyncio.create_task(
-                    self._run_agent_loop(sample_sampling_params, trajectory_info[i], trace=trace_this_sample, **kwargs)
+        self._batch_mm_inputs_cache: dict[Any, tuple[dict[str, torch.Tensor], bool]] = {}
+        try:
+            tasks = []
+            for i in range(len(batch)):
+                trace_this_sample = i in traced_indices
+                kwargs = {k: v[i] for k, v in batch.non_tensor_batch.items() if k != "__do_sample__"}
+                sample_sampling_params = dict(sampling_params)
+                if not validate and per_sample_do_sample is not None and not bool(per_sample_do_sample[i]):
+                    apply_greedy_sampling_params(sample_sampling_params)
+                tasks.append(
+                    asyncio.create_task(
+                        self._run_agent_loop(
+                            sample_sampling_params, trajectory_info[i], trace=trace_this_sample, **kwargs
+                        )
+                    )
                 )
-            )
-        outputs = await asyncio.gather(*tasks)
+            outputs = await asyncio.gather(*tasks)
 
-        output = self._postprocess(
-            outputs, input_non_tensor_batch=batch.non_tensor_batch, validate=batch.meta_info.get("validate", False)
-        )
-        return output
+            output = self._postprocess(
+                outputs, input_non_tensor_batch=batch.non_tensor_batch, validate=batch.meta_info.get("validate", False)
+            )
+            return output
+        finally:
+            self._batch_mm_inputs_cache.clear()
+            gc.collect()
 
     async def _run_agent_loop(
         self,
@@ -704,18 +712,56 @@ class AgentLoopWorker:
 
             routed_experts[:, start_pos:end_pos] = experts_tensor.unsqueeze(0)
 
-        multi_modal_inputs = self._compute_multi_modal_inputs(output, input_ids)
-        position_ids = self._compute_position_ids(
-            input_ids,
-            attention_mask,
-            multi_modal_inputs,
-            output.mm_processor_kwargs
-            if output.mm_processor_kwargs is not None
-            else self._get_mm_processor_kwargs(
-                output.multi_modal_data.get("audios") if output.multi_modal_data else None
-            ),
+        if validate:
+            # Validation only scores text outputs and never runs actor forward/backward;
+            # skipping pixel_values avoids holding hundreds of high-res vision tensors in host RAM.
+            multi_modal_inputs = {}
+            position_ids = compute_position_id_with_mask(attention_mask)
+            precomputed_mm = None
+        else:
+            mm_cache = getattr(self, "_batch_mm_inputs_cache", None)
+            mm_data = output.multi_modal_data or {}
+            uid = kwargs.get("uid")
+            cache_key = (
+                (
+                    uid,
+                    len(mm_data.get("images") or ()),
+                    len(mm_data.get("videos") or ()),
+                    len(mm_data.get("audios") or ()),
+                )
+                if (mm_cache is not None and uid is not None and output.num_turns <= 2)
+                else None
+            )
+            if cache_key is not None and cache_key in mm_cache:
+                cached_mmi, has_mm_token_type_ids = mm_cache[cache_key]
+                multi_modal_inputs = dict(cached_mmi)
+                if has_mm_token_type_ids:
+                    multi_modal_inputs["mm_token_type_ids"] = True
+            else:
+                multi_modal_inputs = self._compute_multi_modal_inputs(output, input_ids)
+                has_mm_token_type_ids = "mm_token_type_ids" in multi_modal_inputs
+                if cache_key is not None:
+                    mm_cache[cache_key] = (
+                        {k: v for k, v in multi_modal_inputs.items() if k != "mm_token_type_ids"},
+                        has_mm_token_type_ids,
+                    )
+            precomputed_mm = (
+                {k: v for k, v in multi_modal_inputs.items() if k != "mm_token_type_ids"},
+                has_mm_token_type_ids,
+            )
+            position_ids = self._compute_position_ids(
+                input_ids,
+                attention_mask,
+                multi_modal_inputs,
+                output.mm_processor_kwargs
+                if output.mm_processor_kwargs is not None
+                else self._get_mm_processor_kwargs(
+                    output.multi_modal_data.get("audios") if output.multi_modal_data else None
+                ),
+            )
+        await self._compute_score(
+            [output], kwargs=kwargs, validate=validate, precomputed_multi_modal_inputs=precomputed_mm
         )
-        await self._compute_score([output], kwargs=kwargs)
         await self._compute_teacher_logprobs(
             output,
             prompt_ids=output.prompt_ids,
@@ -723,6 +769,9 @@ class AgentLoopWorker:
             validate=validate,
             sample_kwargs=kwargs,
         )
+        # Release decoded PIL images immediately after postprocess/teacher_logprobs;
+        # _postprocess only packs `multi_modal_inputs`, never `multi_modal_data`.
+        output.multi_modal_data = None
         teacher_ids, teacher_logprobs = (
             output.extra_fields.pop("teacher_ids", None),
             output.extra_fields.pop("teacher_logprobs", None),
@@ -751,7 +800,7 @@ class AgentLoopWorker:
             response_logprobs=response_logprobs,
             routed_experts=routed_experts,
             multi_modal_inputs=multi_modal_inputs,
-            multi_modal_data=output.multi_modal_data,
+            multi_modal_data=None,
             mm_processor_kwargs=output.mm_processor_kwargs,
             teacher_logprobs=teacher_logprobs,
             teacher_ids=teacher_ids,
@@ -789,6 +838,12 @@ class AgentLoopWorker:
         # We must use dict(multi_modal_inputs) to convert BatchFeature values to a new dict
         # because np.array() only keeps the keys for BatchFeature.
         multi_modal_inputs = dict(multi_modal_inputs.convert_to_tensors("pt"))
+        # Store vision pixel tensors in bf16 on CPU to halve host RAM and Ray object-store footprint
+        # (Qwen3.5/Qwen2-VL vision encoders cast pixel_values to visual.dtype=bf16 during forward).
+        for _pv_key in ("pixel_values", "pixel_values_videos"):
+            _pv = multi_modal_inputs.get(_pv_key)
+            if isinstance(_pv, torch.Tensor) and _pv.is_floating_point() and _pv.dtype != torch.bfloat16:
+                multi_modal_inputs[_pv_key] = _pv.to(torch.bfloat16)
         image_grid_thw = multi_modal_inputs.get("image_grid_thw")
         if image_grid_thw is not None:
             images_seqlens = torch.repeat_interleave(image_grid_thw[:, 1] * image_grid_thw[:, 2], image_grid_thw[:, 0])
@@ -836,7 +891,14 @@ class AgentLoopWorker:
         position_ids = torch.cat((text_position_ids, vision_position_ids), dim=1)  # (1, 4, seq_length)
         return position_ids
 
-    async def _compute_score(self, outputs: list[AgentLoopOutput], kwargs: dict) -> None:
+    async def _compute_score(
+        self,
+        outputs: list[AgentLoopOutput],
+        kwargs: dict,
+        *,
+        validate: bool = False,
+        precomputed_multi_modal_inputs: Optional[tuple[dict[str, torch.Tensor], bool]] = None,
+    ) -> None:
         """Compute reward score for all outputs in a trajectory; assigns result to outputs[-1]."""
         enable_async_reward = self.reward_loop_worker_handles is not None
 
@@ -850,17 +912,26 @@ class AgentLoopWorker:
                     responses = torch.tensor(output.response_ids, dtype=torch.int64)
                     input_ids = torch.cat([prompts, responses], dim=0)
                     attention_mask = torch.ones_like(input_ids, dtype=torch.int64)
-                    multi_modal_inputs = self._compute_multi_modal_inputs(output, input_ids)
-                    position_ids = self._compute_position_ids(
-                        input_ids.unsqueeze(0),
-                        attention_mask.unsqueeze(0),
-                        multi_modal_inputs,
-                        output.mm_processor_kwargs
-                        if output.mm_processor_kwargs is not None
-                        else self._get_mm_processor_kwargs(
-                            output.multi_modal_data.get("audios") if output.multi_modal_data else None
-                        ),
-                    ).squeeze(0)
+                    if validate:
+                        position_ids = compute_position_id_with_mask(attention_mask.unsqueeze(0)).squeeze(0)
+                    else:
+                        if precomputed_multi_modal_inputs is not None and len(outputs) == 1:
+                            base_mmi, has_mm_tt = precomputed_multi_modal_inputs
+                            multi_modal_inputs = dict(base_mmi)
+                            if has_mm_tt:
+                                multi_modal_inputs["mm_token_type_ids"] = True
+                        else:
+                            multi_modal_inputs = self._compute_multi_modal_inputs(output, input_ids)
+                        position_ids = self._compute_position_ids(
+                            input_ids.unsqueeze(0),
+                            attention_mask.unsqueeze(0),
+                            multi_modal_inputs,
+                            output.mm_processor_kwargs
+                            if output.mm_processor_kwargs is not None
+                            else self._get_mm_processor_kwargs(
+                                output.multi_modal_data.get("audios") if output.multi_modal_data else None
+                            ),
+                        ).squeeze(0)
                     all_prompts.append(prompts)
                     all_responses.append(responses)
                     all_input_ids.append(input_ids)
