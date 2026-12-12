@@ -190,13 +190,32 @@ def logprobs_from_logits_v2(logits: torch.FloatTensor, labels: torch.Tensor) -> 
         logsumexp_values = torch.stack([torch.logsumexp(logit, dim=-1) for logit in logits])
         logprobs_labels = logits_labels - logsumexp_values  # log_softmax(x_i) = x_i - logsumexp(x)
     else:
-        # logsumexp approach is unstable with bfloat16, fall back to slightly less efficent approach
-        logprobs_labels = []
-        for row_logits, row_labels in zip(logits, labels, strict=True):  # loop to reduce peak mem consumption
-            row_logprobs = F.log_softmax(row_logits, dim=-1)
-            row_logprobs_labels = row_logprobs.gather(dim=-1, index=row_labels.unsqueeze(-1)).squeeze(-1)
-            logprobs_labels.append(row_logprobs_labels)
-        logprobs_labels = torch.stack(logprobs_labels)
+        # Chunked + gradient-checkpointed cross-entropy avoids both the 15k-iteration Python loop
+        # on 2D rmpad logits (N, V) and storing a full (N, V) log_softmax tensor for backward.
+        orig_shape = labels.shape
+        flat_logits = logits.reshape(-1, logits.shape[-1])
+        flat_labels = labels.reshape(-1).long()
+        num_tokens = flat_logits.shape[0]
+        if num_tokens == 0:
+            return torch.empty(orig_shape, dtype=logits.dtype, device=logits.device)
+
+        def _chunk_logp(c_logits: torch.Tensor, c_labels: torch.Tensor) -> torch.Tensor:
+            return -F.cross_entropy(c_logits, c_labels, reduction="none")
+
+        chunk_size = 2048
+        use_ckpt = flat_logits.requires_grad and torch.is_grad_enabled()
+        if use_ckpt:
+            from torch.utils.checkpoint import checkpoint as grad_checkpoint
+        chunks = []
+        for start in range(0, num_tokens, chunk_size):
+            end = min(start + chunk_size, num_tokens)
+            c_logits = flat_logits[start:end]
+            c_labels = flat_labels[start:end]
+            if use_ckpt:
+                chunks.append(grad_checkpoint(_chunk_logp, c_logits, c_labels, use_reentrant=False))
+            else:
+                chunks.append(_chunk_logp(c_logits, c_labels))
+        logprobs_labels = torch.cat(chunks, dim=0).view(orig_shape)
     return logprobs_labels
 
 
