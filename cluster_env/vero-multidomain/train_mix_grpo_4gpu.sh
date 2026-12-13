@@ -27,10 +27,11 @@ model="${VERO_MODEL:-/home/zfs02/model/Qwen3.5-4B}"
 data_root="${VERO_DATA_ROOT:-$VERL_DATA_ROOT/train/Vero-600k/verl_3domain_vero_balanced_keep}"
 ood_val_dir="${VERO_OOD_VAL_DIR:-$VERL_DATA_ROOT/eval/verl_val_ood_3domain}"
 
-exp_name="${VERO_EXPERIMENT_NAME:-mixed-rl-grpo-kl1e3-qwen35-4b-n4-8k}"
+exp_name="${VERO_EXPERIMENT_NAME:-mixed-rl-grpo-seqmean-kl1e2-qwen35-4b-n4-8k}"
 use_kl_loss="${VERO_USE_KL_LOSS:-True}"
-kl_loss_coef="${VERO_KL_COEF:-0.001}"
+kl_loss_coef="${VERO_KL_COEF:-0.01}"
 kl_loss_type="${VERO_KL_TYPE:-low_var_kl}"
+loss_agg_mode="${VERO_LOSS_AGG_MODE:-seq-mean-token-mean}"
 ckpt_dir="${VERO_CKPT_DIR:-$VERL_CKPT_ROOT/$exp_name}"
 out_dir="${VERO_OUT_DIR:-$VERL_OUTPUT_ROOT/$exp_name}"
 ray_tmp_dir="${VERO_RAY_TMP_DIR:-$ZFS_USER_ROOT/ray_tmp/r-${BASHPID}}"
@@ -57,7 +58,7 @@ print(json.dumps(fs))
 PY
 )"
 
-echo "[train_mix_grpo_4gpu] exp=$exp_name gpus=$CUDA_VISIBLE_DEVICES (n=$ngpus) kl=($use_kl_loss,$kl_loss_coef,$kl_loss_type)"
+echo "[train_mix_grpo_4gpu] exp=$exp_name gpus=$CUDA_VISIBLE_DEVICES (n=$ngpus) loss_agg=$loss_agg_mode kl=($use_kl_loss,$kl_loss_coef,$kl_loss_type)"
 echo "[train_mix_grpo_4gpu] data_root=$data_root ood_val_dir=$ood_val_dir"
 echo "[train_mix_grpo_4gpu] ckpt_dir=$ckpt_dir out_dir=$out_dir swanlog=$SWANLAB_LOG_DIR"
 echo "[train_mix_grpo_4gpu] ray_tmp_dir=$ray_tmp_dir ray_spill_dir=$ray_spill_dir"
@@ -112,7 +113,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   actor_rollout_ref.actor.clip_ratio=0.2 \
   actor_rollout_ref.actor.clip_ratio_low=0.2 \
   actor_rollout_ref.actor.clip_ratio_high=0.2 \
-  actor_rollout_ref.actor.loss_agg_mode=token-mean \
+  actor_rollout_ref.actor.loss_agg_mode="$loss_agg_mode" \
   actor_rollout_ref.actor.use_kl_loss="$use_kl_loss" \
   actor_rollout_ref.actor.kl_loss_coef="$kl_loss_coef" \
   actor_rollout_ref.actor.kl_loss_type="$kl_loss_type" \
