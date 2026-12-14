@@ -1,0 +1,31 @@
+task: vero_countqa
+dataset_path: parquet
+dataset_kwargs:
+  data_files:
+    test: /home/zfs01/xiangch/datasets/eval/CountQA/data/test-*.parquet
+test_split: test
+output_type: generate_until
+process_docs: !function utils.process_docs
+doc_to_visual: !function utils.doc_to_visual
+doc_to_text: !function utils.doc_to_text
+doc_to_messages: !function utils.doc_to_messages
+doc_to_target: "answer"
+process_results: !function utils.process_results
+metric_list:
+  - metric: countqa_acc
+    aggregation: !function utils.agg_acc
+    higher_is_better: true
+  - metric: countqa_off_by_one_acc
+    aggregation: !function utils.agg_off_by_one
+    higher_is_better: true
+  - metric: countqa_focused_acc
+    aggregation: !function utils.agg_focused
+    higher_is_better: true
+  - metric: countqa_unfocused_acc
+    aggregation: !function utils.agg_unfocused
+    higher_is_better: true
+generation_kwargs:
+  max_new_tokens: 16384
+  temperature: 1.0
+metadata:
+  version: 1.0

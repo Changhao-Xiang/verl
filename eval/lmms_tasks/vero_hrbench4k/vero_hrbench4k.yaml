@@ -1,0 +1,27 @@
+task: vero_hrbench4k
+dataset_path: parquet
+dataset_kwargs:
+  data_files:
+    test: /home/zfs01/xiangch/datasets/eval/HR-Bench-4K/hr_bench_4k.parquet
+test_split: test
+output_type: generate_until
+doc_to_visual: !function utils.doc_to_visual
+doc_to_text: !function utils.doc_to_text
+doc_to_messages: !function utils.doc_to_messages
+doc_to_target: "answer"
+process_results: !function utils.process_results
+metric_list:
+  - metric: hrbench_avg
+    aggregation: !function utils.agg_avg
+    higher_is_better: true
+  - metric: hrbench_single
+    aggregation: !function utils.agg_single
+    higher_is_better: true
+  - metric: hrbench_cross
+    aggregation: !function utils.agg_cross
+    higher_is_better: true
+generation_kwargs:
+  max_new_tokens: 16384
+  temperature: 1.0
+metadata:
+  version: 1.0

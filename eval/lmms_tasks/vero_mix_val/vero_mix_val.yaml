@@ -1,0 +1,36 @@
+task: vero_mix_val
+dataset_path: parquet
+dataset_kwargs:
+  data_files:
+    test: /home/zfs01/xiangch/datasets/train/Vero-600k/verl_3domain_vero/mix_val/val-*.parquet
+test_split: test
+output_type: generate_until
+doc_to_visual: !function utils.doc_to_visual
+doc_to_text: !function utils.doc_to_text
+doc_to_messages: !function utils.doc_to_messages
+doc_to_target: !function utils.doc_to_target
+process_results: !function utils.process_results
+metric_list:
+  - metric: overall_acc
+    aggregation: !function utils.agg_overall_acc
+    higher_is_better: true
+  - metric: overall_fmt
+    aggregation: !function utils.agg_overall_fmt
+    higher_is_better: true
+  - metric: overall_score
+    aggregation: !function utils.agg_overall_score
+    higher_is_better: true
+  - metric: counting_acc
+    aggregation: !function utils.agg_counting_acc
+    higher_is_better: true
+  - metric: stem_acc
+    aggregation: !function utils.agg_stem_acc
+    higher_is_better: true
+  - metric: if_acc
+    aggregation: !function utils.agg_if_acc
+    higher_is_better: true
+generation_kwargs:
+  max_new_tokens: 16384
+  temperature: 1.0
+metadata:
+  version: 1.0

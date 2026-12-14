@@ -1,0 +1,27 @@
+task: vero_zoombench
+dataset_path: parquet
+dataset_kwargs:
+  data_files:
+    test: /home/zfs01/xiangch/datasets/eval/ZoomBench/data/*.parquet
+test_split: test
+output_type: generate_until
+doc_to_visual: !function utils.doc_to_visual
+doc_to_text: !function utils.doc_to_text
+doc_to_messages: !function utils.doc_to_messages
+doc_to_target: "response"
+process_results: !function utils.process_results
+metric_list:
+  - metric: zoombench_acc
+    aggregation: !function utils.agg_all
+    higher_is_better: true
+  - metric: zoombench_mcq_acc
+    aggregation: !function utils.agg_mcq
+    higher_is_better: true
+  - metric: zoombench_blank_acc
+    aggregation: !function utils.agg_blank
+    higher_is_better: true
+generation_kwargs:
+  max_new_tokens: 16384
+  temperature: 1.0
+metadata:
+  version: 1.0

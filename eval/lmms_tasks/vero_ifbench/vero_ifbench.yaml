@@ -1,0 +1,30 @@
+task: vero_ifbench
+dataset_path: parquet
+dataset_kwargs:
+  data_files:
+    test: /home/zfs01/xiangch/datasets/eval/IFBench/data/train-*.parquet
+test_split: test
+output_type: generate_until
+doc_to_visual: !function utils.doc_to_visual
+doc_to_text: !function utils.doc_to_text
+doc_to_messages: !function utils.doc_to_messages
+doc_to_target: "key"
+process_results: !function utils.process_results
+metric_list:
+  - metric: prompt_level_loose_acc
+    aggregation: !function utils.agg_prompt_loose
+    higher_is_better: true
+  - metric: prompt_level_strict_acc
+    aggregation: !function utils.agg_prompt_strict
+    higher_is_better: true
+  - metric: inst_level_loose_acc
+    aggregation: !function utils.agg_inst_loose
+    higher_is_better: true
+  - metric: inst_level_strict_acc
+    aggregation: !function utils.agg_inst_strict
+    higher_is_better: true
+generation_kwargs:
+  max_new_tokens: 16384
+  temperature: 1.0
+metadata:
+  version: 1.0
