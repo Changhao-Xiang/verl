@@ -512,6 +512,12 @@ class AgentLoopWorker:
             sampling_params["top_p"] = config.val_kwargs.top_p
             sampling_params["top_k"] = config.val_kwargs.top_k
             sampling_params["temperature"] = config.val_kwargs.temperature
+            if getattr(config.val_kwargs, "min_p", 0.0) != 0.0:
+                sampling_params["min_p"] = config.val_kwargs.min_p
+            if getattr(config.val_kwargs, "presence_penalty", 0.0) != 0.0:
+                sampling_params["presence_penalty"] = config.val_kwargs.presence_penalty
+            if getattr(config.val_kwargs, "repetition_penalty", 1.0) != 1.0:
+                sampling_params["repetition_penalty"] = config.val_kwargs.repetition_penalty
 
         # by default, we assume it's a single turn agent
         if "agent_name" not in batch.non_tensor_batch:

@@ -160,9 +160,12 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   +actor_rollout_ref.rollout.engine_kwargs.vllm.mm_processor_kwargs.size.shortest_edge=65536 \
   +actor_rollout_ref.rollout.engine_kwargs.vllm.mm_processor_kwargs.size.longest_edge=16777216 \
   +actor_rollout_ref.rollout.engine_kwargs.vllm.mm_processor_cache_gb=0 \
-  actor_rollout_ref.rollout.val_kwargs.temperature=0.7 \
+  actor_rollout_ref.rollout.val_kwargs.temperature=1.0 \
   actor_rollout_ref.rollout.val_kwargs.top_p=0.95 \
   actor_rollout_ref.rollout.val_kwargs.top_k=20 \
+  actor_rollout_ref.rollout.val_kwargs.min_p=0.0 \
+  actor_rollout_ref.rollout.val_kwargs.presence_penalty=1.5 \
+  actor_rollout_ref.rollout.val_kwargs.repetition_penalty=1.0 \
   actor_rollout_ref.rollout.val_kwargs.do_sample=True \
   actor_rollout_ref.rollout.val_kwargs.n=1 \
   reward.num_workers=4 \
