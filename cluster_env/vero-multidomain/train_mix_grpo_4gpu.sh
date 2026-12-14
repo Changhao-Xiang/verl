@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# 4-GPU Balanced 3-Domain Mixed RL: Standard Vanilla GRPO (no dynamic sampling, mild KL loss),
-# pure-keep 1:1:1 dataset (1,855 prompts/domain, 5,565 total), bsz=64, n=4, max_resp=8192, 2 epochs.
+# 4-GPU Balanced 3-Domain Mixed RL: Pure On-Policy Standard GRPO (no dynamic sampling, seq-mean-token-mean, k3+ KL,
+# Rollout TIS correction, official Qwen3.5 untruncated rollout without prefix caching),
+# pure-keep 1:1:1 dataset (1,855 prompts/domain, 5,565 total), bsz=64, mini=64, n=4, max_resp=8192, 2 epochs.
 # Logs to console + SwanLab; saves & validates every 20 steps on mix_val + OOD (ZoomBench, MathVision_testmini, MM-IFEval-500-lite).
 set -euo pipefail
 ulimit -c 0
@@ -27,11 +28,14 @@ model="${VERO_MODEL:-/home/zfs02/model/Qwen3.5-4B}"
 data_root="${VERO_DATA_ROOT:-$VERL_DATA_ROOT/train/Vero-600k/verl_3domain_vero_balanced_keep}"
 ood_val_dir="${VERO_OOD_VAL_DIR:-$VERL_DATA_ROOT/eval/verl_val_ood_3domain}"
 
-exp_name="${VERO_EXPERIMENT_NAME:-mixed-rl-grpo-seqmean-kl1e2-qwen35-4b-n4-8k}"
+exp_name="${VERO_EXPERIMENT_NAME:-mixed-rl-grpo-onpol-tis-k3p-qwen35-4b-n4-8k}"
 use_kl_loss="${VERO_USE_KL_LOSS:-True}"
 kl_loss_coef="${VERO_KL_COEF:-0.01}"
-kl_loss_type="${VERO_KL_TYPE:-low_var_kl}"
+kl_loss_type="${VERO_KL_TYPE:-k3+}"
 loss_agg_mode="${VERO_LOSS_AGG_MODE:-seq-mean-token-mean}"
+ppo_mini_batch_size="${VERO_MINI_BATCH_SIZE:-64}"
+rollout_is="${VERO_ROLLOUT_IS:-token}"
+rollout_is_threshold="${VERO_ROLLOUT_IS_THRESHOLD:-2.0}"
 ckpt_dir="${VERO_CKPT_DIR:-$VERL_CKPT_ROOT/$exp_name}"
 out_dir="${VERO_OUT_DIR:-$VERL_OUTPUT_ROOT/$exp_name}"
 ray_tmp_dir="${VERO_RAY_TMP_DIR:-$ZFS_USER_ROOT/ray_tmp/r-${BASHPID}}"
@@ -58,7 +62,7 @@ print(json.dumps(fs))
 PY
 )"
 
-echo "[train_mix_grpo_4gpu] exp=$exp_name gpus=$CUDA_VISIBLE_DEVICES (n=$ngpus) loss_agg=$loss_agg_mode kl=($use_kl_loss,$kl_loss_coef,$kl_loss_type)"
+echo "[train_mix_grpo_4gpu] exp=$exp_name gpus=$CUDA_VISIBLE_DEVICES (n=$ngpus) mini=$ppo_mini_batch_size loss_agg=$loss_agg_mode kl=($use_kl_loss,$kl_loss_coef,$kl_loss_type) tis=($rollout_is,$rollout_is_threshold)"
 echo "[train_mix_grpo_4gpu] data_root=$data_root ood_val_dir=$ood_val_dir"
 echo "[train_mix_grpo_4gpu] ckpt_dir=$ckpt_dir out_dir=$out_dir swanlog=$SWANLAB_LOG_DIR"
 echo "[train_mix_grpo_4gpu] ray_tmp_dir=$ray_tmp_dir ray_spill_dir=$ray_spill_dir"
@@ -82,6 +86,9 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   algorithm.adv_estimator=grpo \
   algorithm.use_kl_in_reward=False \
   algorithm.norm_adv_by_std_in_grpo=True \
+  algorithm.rollout_correction.rollout_is="$rollout_is" \
+  algorithm.rollout_correction.rollout_is_threshold="$rollout_is_threshold" \
+  algorithm.rollout_correction.bypass_mode=False \
   data.train_files="$train_files" \
   data.val_files="$val_files" \
   data.train_batch_size=64 \
@@ -105,7 +112,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   actor_rollout_ref.actor.strategy=fsdp2 \
   actor_rollout_ref.actor.optim.lr=1e-6 \
   actor_rollout_ref.actor.optim.weight_decay=0.01 \
-  actor_rollout_ref.actor.ppo_mini_batch_size=32 \
+  actor_rollout_ref.actor.ppo_mini_batch_size="$ppo_mini_batch_size" \
   actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=1 \
   actor_rollout_ref.actor.ppo_epochs=1 \
   actor_rollout_ref.actor.use_dynamic_bsz=False \
@@ -138,16 +145,16 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   actor_rollout_ref.rollout.enforce_eager=False \
   actor_rollout_ref.rollout.n=4 \
   actor_rollout_ref.rollout.temperature=1.0 \
-  actor_rollout_ref.rollout.top_p=0.95 \
-  actor_rollout_ref.rollout.top_k=20 \
+  actor_rollout_ref.rollout.top_p=1.0 \
+  actor_rollout_ref.rollout.top_k=-1 \
   actor_rollout_ref.rollout.max_model_len=16384 \
   actor_rollout_ref.rollout.max_num_batched_tokens=16384 \
   actor_rollout_ref.rollout.max_num_seqs=64 \
   actor_rollout_ref.rollout.agent.num_workers=1 \
   actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=1 \
-  actor_rollout_ref.rollout.calculate_log_probs=False \
+  actor_rollout_ref.rollout.calculate_log_probs=True \
   actor_rollout_ref.rollout.logprobs_mode=raw_logprobs \
-  actor_rollout_ref.rollout.enable_prefix_caching=True \
+  actor_rollout_ref.rollout.enable_prefix_caching=False \
   actor_rollout_ref.rollout.free_cache_engine=True \
   +actor_rollout_ref.rollout.limit_images=1 \
   +actor_rollout_ref.rollout.engine_kwargs.vllm.mm_processor_kwargs.size.shortest_edge=65536 \
