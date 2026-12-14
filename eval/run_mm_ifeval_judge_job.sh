@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Score an lmms-eval samples_vero_mm_ifeval*.jsonl file using the official MM-IFEval judge protocol.
-# Defaults to the official DeepSeek API (`deepseek-flash`, multimodal vision-capable, no GPU needed),
-# reading credentials from $ZFS_USER_ROOT/.secrets/deepseek_judge.env or environment variables.
+# Defaults to OpenRouter Decisions API (`google/gemini-decision-1`, multimodal, 0 output tokens),
+# reading credentials from $ZFS_USER_ROOT/.env (`OPENROUTER_API_KEY`) or environment variables.
 set -euo pipefail
 
 this_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,17 +11,19 @@ vero_dir="$code_root/cluster_env/vero-multidomain"
 source "$vero_dir/activate.sh"
 LMMS_PY="${LMMS_EVAL_VENV:-$ZFS_USER_ROOT/envs/lmms-eval}/bin/python"
 
-if [[ -f "$ZFS_USER_ROOT/.secrets/deepseek_judge.env" ]]; then
+if [[ -f "$ZFS_USER_ROOT/.env" ]]; then
+  set -a
   # shellcheck disable=SC1091
-  source "$ZFS_USER_ROOT/.secrets/deepseek_judge.env"
+  source "$ZFS_USER_ROOT/.env"
+  set +a
 fi
 
 SAMPLES_JSONL="${SAMPLES_JSONL:?SAMPLES_JSONL must point to samples_vero_mm_ifeval*.jsonl}"
 OUT_DIR="${OUT_DIR:-$(dirname "$SAMPLES_JSONL")/mm_ifeval_judge}"
-JUDGE_BASE_URL="${MM_IFEVAL_JUDGE_BASE_URL:-https://api.deepseek.com/v1}"
-JUDGE_API_KEY="${MM_IFEVAL_JUDGE_API_KEY:?MM_IFEVAL_JUDGE_API_KEY must be set}"
-JUDGE_MODEL="${MM_IFEVAL_JUDGE_MODEL:-deepseek-flash}"
-JUDGE_CONCURRENCY="${MM_IFEVAL_JUDGE_CONCURRENCY:-16}"
+JUDGE_BASE_URL="${OPENROUTER_DECISIONS_URL:-https://openrouter.ai/api/alpha/decisions}"
+JUDGE_API_KEY="${OPENROUTER_API_KEY:?OPENROUTER_API_KEY must be set}"
+JUDGE_MODEL="${OPENROUTER_JUDGE_MODEL:-google/gemini-decision-1}"
+JUDGE_CONCURRENCY="${JUDGE_CONCURRENCY:-16}"
 
 mkdir -p "$OUT_DIR"
 

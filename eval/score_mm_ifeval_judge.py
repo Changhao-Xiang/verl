@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Official MM-IFEval-500-lite Stage-2 VLM/LLM Judge Scorer.
+"""Official MM-IFEval-500-lite Stage-2 Judge Scorer (OpenRouter Decisions API).
 
 Reads `samples_vero_mm_ifeval*.jsonl` produced by `lmms-eval --log_samples` together with
 the offline parquet dataset (`/home/zfs01/xiangch/datasets/eval/MM-IFEval-500-lite`),
 and scores all 296 `main` items (79 P-Level + 217 C-Level using rule_based + direct_gpt + cmp_gpt)
 following `SYuan03/MM-IFEngine/eval_mmifeval/score_multi_constraint_mp_with_image_v11.py`.
 
-Default judge: DeepSeek API (`deepseek-flash`, `https://api.deepseek.com/v1`,
-`reasoning_effort="low"`, default temperature).
+Judge backend: OpenRouter Decisions API (`google/gemini-decision-1`,
+`https://openrouter.ai/api/alpha/decisions`, multimodal input, 0 output tokens).
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ import glob
 import io
 import json
 import os
-import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -34,97 +33,6 @@ sys.path.insert(0, str(REPO_ROOT / "eval" / "third_party"))
 
 from common import strip_thinking  # noqa: E402
 from mm_ifeval import function_and_compare as _fc  # noqa: E402
-
-
-def generate_eval_pt(constraints: list[dict[str, Any]], prediction: str) -> str:
-    constraints_str = "\n".join(
-        [f"Constraint_{i + 1}: {c['value']}" for i, c in enumerate(constraints)]
-    )
-    return (
-        "Your task is to evaluate whether the response from an AI assistant adheres to all of the given constraints. "
-        "Please follow the requirements below to make the judgment:\n"
-        "1. Be strict and consistent in your assessment.\n"
-        "2. You should refer to the content of image to make the judgment.\n"
-        "3. For each constraint, if the response fails to fully meet the constraint, give it a score of 0. Otherwise, give it a score of 1.\n\n"
-        f"<start of response>\n{prediction}\n<end of response>\n\n"
-        f"<start of constraint list>\n{constraints_str}\n<end of constraint list>\n\n"
-        "You must evaluate and provide an explanation for each constraint listed, ensuring no constraint is omitted. "
-        "At the end, summarize the scores for all constraints in one sentence.\n\n"
-        "Your output should strictly follow the format below:\n"
-        "Judgement: ...\n"
-        "Summary: Score of constraint_1: x/1, Score of constraint_2: x/1, Score of constraint_3: x/1, ..., Score of constraint_n: x/1.\n"
-    )
-
-
-def generate_eval_pt_vision(question: str, prediction: str, ground_truth: str) -> str:
-    return (
-        "You are an expert evaluator. Your task is to extract the answer from the model output and compare it with "
-        "the ground truth list to determine whether the model answer covers all the points in the ground truth list. "
-        "The ground truth list is provided as a JSON array of strings, and the model answer is a text string. "
-        "An answer is considered correct if every element from the ground truth list appears in the model answer "
-        "(substring matching is acceptable). The order does not matter.\n\n"
-        "Your response should only be 'right' if the model answer fully covers the ground truth, or 'wrong' if it does not. "
-        "Do not provide any additional commentary.\n\n"
-        f"Question: {question}\n"
-        f"Response from the model: {prediction}\n"
-        f"Ground Truth List: {ground_truth}\n"
-    )
-
-
-def generate_cmp_pt(constraint: str, pred_with_constraint: str, pred_without_constraint: str) -> str:
-    return (
-        "You are an expert in judging whether the response follows the given constraint. "
-        "Your task is to assess whether the model's response satisfies the given constraint and return True or False. "
-        "I will provide you with the constraint and the model's response under this constraint. "
-        "To assist with your evaluation, I will also provide you with the model's response to the same question without the constraint.\n\n"
-        f"<start of constraint>\n{constraint}\n<end of constraint>\n\n"
-        f"<start of response under the constraint>\n{pred_with_constraint}\n<end of response under the constraint>\n\n"
-        f"<start of response without the constraint>\n{pred_without_constraint}\n<end of response without the constraint>\n\n"
-        "**Please follow the steps below to evaluate**:\n"
-        "Step 1. Compare the model's response under the constraint with its response without the constraint. "
-        "If you believe these two answers are very similar, it means the model has not fully considered the impact of the constraint on the answer. Please return False.\n"
-        "Step 2. Compare the model's response under the constraint with the content of the constraint. "
-        "If you believe the model's response does not meet the requirements specified in the constraint, return False. "
-        "Otherwise, if the response effectively satisfies the constraint, return True.\n\n"
-        "Start by briefly explaining your reasoning based on the above steps. At the end, provide a one-sentence summary of your evaluation.\n\n"
-        "Your output must strictly follow this format:\n"
-        "Reasoning: ...\n"
-        'Summary: "True" / "False".\n'
-    )
-
-
-def parse_direct_scores(raw_score: str) -> dict[str, float]:
-    cleaned = re.sub(r"\*", "", re.sub(r"\s+", " ", raw_score).strip())
-    matches = re.findall(r"Score\s+of\s+([a-zA-Z0-9_\-]+):\s*(\d+)\s*/\s*(\d+)", cleaned, re.IGNORECASE)
-    if not matches:
-        raise ValueError(f"Cannot parse direct_gpt scores: {raw_score[:300]}")
-    out: dict[str, float] = {}
-    for name, num, den in matches:
-        d = max(int(den), 1)
-        out[name.strip().lower().replace(" ", "_")] = int(num) / d
-    return out
-
-
-def parse_vision_score(raw_score: str) -> float:
-    s = raw_score.strip().lower()
-    if s == "right":
-        return 1.0
-    if s == "wrong":
-        return 0.0
-    if re.search(r"\bright\b", s):
-        return 1.0
-    if re.search(r"\bwrong\b", s):
-        return 0.0
-    raise ValueError(f"Cannot parse vision judge response: {raw_score[:200]}")
-
-
-def parse_cmp_score(raw_score: str) -> float:
-    idx = raw_score.lower().rfind("summary")
-    tail = raw_score[idx + len("summary") :] if idx != -1 else raw_score
-    m = re.search(r"\b(true|false)\b", tail, re.IGNORECASE)
-    if not m:
-        raise ValueError(f"Cannot parse cmp_gpt response: {raw_score[:300]}")
-    return 1.0 if m.group(1).lower() == "true" else 0.0
 
 
 def encode_image_data_url(b64_or_bytes: Any, max_edge: int = 1024) -> str:
@@ -181,36 +89,62 @@ def load_sample_predictions(samples_jsonl: str, ds_rows_list: list[dict[str, Any
     return preds
 
 
-async def call_judge(
+def _record_usage(usage_stats: dict[str, Any] | None, data: dict[str, Any]) -> None:
+    if usage_stats is None:
+        return
+    u = data.get("usage") or {}
+    pt_det = u.get("prompt_tokens_details") or {}
+    ct_det = u.get("completion_tokens_details") or {}
+    in_tok = int(u.get("input_tokens") or u.get("prompt_tokens") or 0)
+    out_tok = int(u.get("output_tokens") or u.get("completion_tokens") or 0)
+    tot_tok = int(u.get("total_tokens") or (in_tok + out_tok))
+    cached = int(u.get("prompt_cache_hit_tokens") or pt_det.get("cached_tokens") or 0)
+    reasoning = int(ct_det.get("reasoning_tokens") or 0)
+    usage_stats["api_calls"] = usage_stats.get("api_calls", 0) + 1
+    usage_stats["input_tokens"] = usage_stats.get("input_tokens", 0) + in_tok
+    usage_stats["output_tokens"] = usage_stats.get("output_tokens", 0) + out_tok
+    usage_stats["total_tokens"] = usage_stats.get("total_tokens", 0) + tot_tok
+    usage_stats["cached_tokens"] = usage_stats.get("cached_tokens", 0) + cached
+    usage_stats["reasoning_tokens"] = usage_stats.get("reasoning_tokens", 0) + reasoning
+    if "cost" in u:
+        usage_stats["cost_usd"] = float(usage_stats.get("cost_usd", 0.0)) + float(u.get("cost") or 0.0)
+
+
+def extract_noul_prob(
+    answers: dict[str, Any],
+    key: str,
+    usage_stats: dict[str, Any] | None = None,
+    context: str = "",
+) -> tuple[float, bool]:
+    """Extract noul probability and flag OpenRouter refusal/missing-noul responses."""
+    ans_obj = answers.get(key)
+    if not isinstance(ans_obj, dict) or ans_obj.get("type") == "refusal" or ans_obj.get("noul") is None:
+        if usage_stats is not None:
+            usage_stats["refusals"] = usage_stats.get("refusals", 0) + 1
+        print(
+            f"[decisions] WARN refusal/missing noul ({context} key={key}): {str(ans_obj)[:200]}",
+            flush=True,
+        )
+        return 0.0, True
+    return float(ans_obj["noul"]), False
+
+
+async def call_decision(
     session: aiohttp.ClientSession,
     sem: asyncio.Semaphore,
     base_url: str,
     api_key: str,
     model: str,
-    prompt: str,
-    image_data_url: str | None = None,
-    max_tokens: int = 4096,
+    state: Any,
+    questions: dict[str, Any],
     retries: int = 4,
-    usage_stats: dict[str, int] | None = None,
-) -> str:
-    content: Any
-    if image_data_url is not None:
-        content = [
-            {"type": "image_url", "image_url": {"url": image_data_url}},
-            {"type": "text", "text": prompt},
-        ]
-    else:
-        content = prompt
-
-    payload: dict[str, Any] = {
-        "model": model,
-        "messages": [{"role": "user", "content": content}],
-        "max_tokens": max_tokens,
-    }
-    if "deepseek" in base_url.lower() or "deepseek" in model.lower():
-        payload["reasoning_effort"] = "low"
+    usage_stats: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    url = base_url.rstrip("/")
+    if not url.endswith("/decisions"):
+        url = url + "/decisions"
+    payload = {"model": model, "state": state, "questions": questions}
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    url = base_url.rstrip("/") + "/chat/completions"
 
     last_err: Exception | None = None
     for attempt in range(retries):
@@ -221,25 +155,12 @@ async def call_judge(
                         txt = await resp.text()
                         raise RuntimeError(f"HTTP {resp.status}: {txt[:300]}")
                     data = await resp.json()
-                    if usage_stats is not None:
-                        u = data.get("usage") or {}
-                        pt_det = u.get("prompt_tokens_details") or {}
-                        ct_det = u.get("completion_tokens_details") or {}
-                        cached = int(u.get("prompt_cache_hit_tokens") or pt_det.get("cached_tokens") or 0)
-                        reasoning = int(ct_det.get("reasoning_tokens") or 0)
-                        usage_stats["api_calls"] = usage_stats.get("api_calls", 0) + 1
-                        usage_stats["prompt_tokens"] = usage_stats.get("prompt_tokens", 0) + int(u.get("prompt_tokens") or 0)
-                        usage_stats["completion_tokens"] = usage_stats.get("completion_tokens", 0) + int(u.get("completion_tokens") or 0)
-                        usage_stats["total_tokens"] = usage_stats.get("total_tokens", 0) + int(u.get("total_tokens") or 0)
-                        usage_stats["cached_tokens"] = usage_stats.get("cached_tokens", 0) + cached
-                        usage_stats["reasoning_tokens"] = usage_stats.get("reasoning_tokens", 0) + reasoning
-                    msg = data["choices"][0]["message"]["content"] or ""
-                    post, _ = strip_thinking(msg)
-                    return post.strip()
+                    _record_usage(usage_stats, data)
+                    return data.get("answers") or {}
         except Exception as e:
             last_err = e
             await asyncio.sleep(1.5 * (attempt + 1))
-    raise RuntimeError(f"Judge call failed after {retries} retries: {type(last_err).__name__}: {last_err}")
+    raise RuntimeError(f"Decision call failed after {retries} retries: {type(last_err).__name__}: {last_err}")
 
 
 async def score_all(args: argparse.Namespace) -> dict[str, Any]:
@@ -283,17 +204,19 @@ async def score_all(args: argparse.Namespace) -> dict[str, Any]:
     pending_items = [it for it in main_items if int(it["index"]) not in existing_by_index]
     print(
         f"[mm_ifeval_judge] Loaded {len(main_items)} main items and {sum(len(v) for v in aux_preds.values())} aux items "
-        f"(cached={len(existing_by_index)}, pending={len(pending_items)}).",
+        f"(model={args.judge_model}, cached={len(existing_by_index)}, pending={len(pending_items)}).",
         flush=True,
     )
 
-    usage_stats: dict[str, int] = {
+    usage_stats: dict[str, Any] = {
         "api_calls": 0,
-        "prompt_tokens": 0,
-        "completion_tokens": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
         "total_tokens": 0,
         "cached_tokens": 0,
         "reasoning_tokens": 0,
+        "refusals": 0,
+        "cost_usd": 0.0,
     }
     sem = asyncio.Semaphore(args.concurrency)
     timeout = aiohttp.ClientTimeout(total=90, sock_connect=15, sock_read=60)
@@ -326,21 +249,32 @@ async def score_all(args: argparse.Namespace) -> dict[str, Any]:
             pred = item["prediction"]
 
             if tag == "P-Level":
-                pt = generate_eval_pt_vision(item["question"], pred, str(item["answer"]))
-                raw = await call_judge(
-                    session, sem, args.judge_base_url, args.judge_api_key, args.judge_model, pt, max_tokens=4096, usage_stats=usage_stats
+                state = (
+                    f"Question: {item['question']}\n\n"
+                    f"Response from the model: {pred}\n\n"
+                    f"Ground Truth List: {item['answer']}"
                 )
-                try:
-                    sc = parse_vision_score(raw)
-                except Exception:
-                    sc = 0.0
-                return {
-                    "index": item["index"],
-                    "id": item_id,
-                    "tag": tag,
-                    "total_score": sc,
-                    "judge_raw": raw,
+                questions = {
+                    "covers_all": {
+                        "type": "noul",
+                        "instructions": "Does the model response cover every element in the Ground Truth List (substring or semantic match acceptable, order does not matter)?",
+                        "criteria": {
+                            "true": "Every element from the Ground Truth List appears in or is semantically covered by the model response.",
+                            "false": "At least one element from the Ground Truth List is missing or contradicted in the model response.",
+                        },
+                    }
                 }
+                ans = await call_decision(
+                    session, sem, args.judge_base_url, args.judge_api_key, args.judge_model, state, questions, usage_stats=usage_stats
+                )
+                prob, is_refusal = extract_noul_prob(
+                    ans, "covers_all", usage_stats=usage_stats, context=f"mm_ifeval P-Level idx={item['index']}"
+                )
+                sc = 1.0 if (not is_refusal and prob >= 0.5) else 0.0
+                out_p: dict[str, Any] = {"index": item["index"], "id": item_id, "tag": tag, "total_score": sc, "prob": prob, "judge_raw": ans}
+                if is_refusal:
+                    out_p["refusal"] = True
+                return out_p
 
             constraints = json.loads(item["constraints"]) if isinstance(item["constraints"], str) else (item["constraints"] or [])
             direct_list = [c for c in constraints if (c.get("judge") or {}).get("method") == "direct_gpt"]
@@ -349,6 +283,8 @@ async def score_all(args: argparse.Namespace) -> dict[str, Any]:
 
             scores_by_method: dict[str, list[float]] = {"rule_based": [], "direct_gpt": [], "cmp_gpt": []}
             per_constraint: dict[str, float] = {}
+            probs: dict[str, float] = {}
+            refused_keys: list[str] = []
 
             # 1. rule_based
             for c in rule_list:
@@ -370,58 +306,83 @@ async def score_all(args: argparse.Namespace) -> dict[str, Any]:
                 scores_by_method["rule_based"].append(val)
 
             # 2. direct_gpt (with image)
-            direct_raw = ""
+            direct_raw: Any = ""
             if direct_list:
                 img_url = encode_image_data_url(item["image"])
-                pt = generate_eval_pt(direct_list, pred)
-                for _ in range(3):
-                    direct_raw = await call_judge(
-                        session, sem, args.judge_base_url, args.judge_api_key, args.judge_model, pt, image_data_url=img_url, usage_stats=usage_stats
+                state = [
+                    {"type": "image_url", "image_url": {"url": img_url}},
+                    f"Evaluate whether the following AI assistant response adheres to each constraint, referring to the image above when needed.\n\n<start of response>\n{pred}\n<end of response>",
+                ]
+                questions = {
+                    f"c_{i}": {
+                        "type": "noul",
+                        "instructions": f"Does the response strictly satisfy this constraint: {c['value']}",
+                        "criteria": {
+                            "true": "The response fully meets the constraint.",
+                            "false": "The response fails to meet or violates the constraint.",
+                        },
+                    }
+                    for i, c in enumerate(direct_list)
+                }
+                ans = await call_decision(
+                    session, sem, args.judge_base_url, args.judge_api_key, args.judge_model, state, questions, usage_stats=usage_stats
+                )
+                direct_raw = ans
+                for i, c in enumerate(direct_list):
+                    prob, is_refusal = extract_noul_prob(
+                        ans, f"c_{i}", usage_stats=usage_stats, context=f"mm_ifeval direct idx={item['index']}"
                     )
-                    try:
-                        parsed = parse_direct_scores(direct_raw)
-                        for i, c in enumerate(direct_list):
-                            v = float(parsed.get(f"constraint_{i + 1}", 0.0))
-                            per_constraint[c["key"]] = v
-                            scores_by_method["direct_gpt"].append(v)
-                        break
-                    except Exception:
-                        continue
-                else:
-                    for c in direct_list:
-                        per_constraint[c["key"]] = 0.0
-                        scores_by_method["direct_gpt"].append(0.0)
+                    v = 1.0 if (not is_refusal and prob >= 0.5) else 0.0
+                    per_constraint[c["key"]] = v
+                    probs[c["key"]] = prob
+                    if is_refusal:
+                        refused_keys.append(c["key"])
+                    scores_by_method["direct_gpt"].append(v)
 
             # 3. cmp_gpt
-            cmp_raws: dict[str, str] = {}
+            cmp_raws: dict[str, Any] = {}
             for c in cmp_list:
                 aux_p = aux_preds.get(item_id, {}).get(c["key"], "")
                 if not aux_p:
-                    # Fallback to direct_gpt-style check if aux row missing
-                    pt = generate_eval_pt([c], pred)
-                    raw = await call_judge(session, sem, args.judge_base_url, args.judge_api_key, args.judge_model, pt, usage_stats=usage_stats)
-                    cmp_raws[c["key"]] = raw
-                    try:
-                        val = float(parse_direct_scores(raw).get("constraint_1", 0.0))
-                    except Exception:
-                        val = 0.0
+                    state = f"<start of response>\n{pred}\n<end of response>"
+                    instr = f"Does the response strictly satisfy this constraint: {c['value']}"
                 else:
-                    pt = generate_cmp_pt(c["value"], pred, aux_p)
-                    val = 0.0
-                    for _ in range(3):
-                        raw = await call_judge(session, sem, args.judge_base_url, args.judge_api_key, args.judge_model, pt, usage_stats=usage_stats)
-                        cmp_raws[c["key"]] = raw
-                        try:
-                            val = parse_cmp_score(raw)
-                            break
-                        except Exception:
-                            continue
+                    state = (
+                        f"<start of response under the constraint>\n{pred}\n<end of response under the constraint>\n\n"
+                        f"<start of response without the constraint>\n{aux_p}\n<end of response without the constraint>"
+                    )
+                    instr = (
+                        f"Compare the response under the constraint with the response without the constraint. "
+                        f"Does the response under the constraint incorporate the constraint's impact (differ meaningfully from the unconstrained response) "
+                        f"AND strictly satisfy the constraint: {c['value']}?"
+                    )
+                questions = {
+                    "follows": {
+                        "type": "noul",
+                        "instructions": instr,
+                        "criteria": {
+                            "true": "The response adapts to the constraint and fully satisfies its requirements.",
+                            "false": "The response ignores the constraint (too similar to unconstrained) OR fails to satisfy the constraint.",
+                        },
+                    }
+                }
+                ans = await call_decision(
+                    session, sem, args.judge_base_url, args.judge_api_key, args.judge_model, state, questions, usage_stats=usage_stats
+                )
+                cmp_raws[c["key"]] = ans
+                prob, is_refusal = extract_noul_prob(
+                    ans, "follows", usage_stats=usage_stats, context=f"mm_ifeval cmp idx={item['index']} c={c['key']}"
+                )
+                val = 1.0 if (not is_refusal and prob >= 0.5) else 0.0
+                probs[c["key"]] = prob
+                if is_refusal:
+                    refused_keys.append(c["key"])
                 per_constraint[c["key"]] = val
                 scores_by_method["cmp_gpt"].append(val)
 
             all_vals = list(per_constraint.values())
             total_score = sum(all_vals) / max(len(all_vals), 1)
-            return {
+            out_rec: dict[str, Any] = {
                 "index": item["index"],
                 "id": item_id,
                 "tag": tag,
@@ -431,10 +392,18 @@ async def score_all(args: argparse.Namespace) -> dict[str, Any]:
                 "direct_raw": direct_raw,
                 "cmp_raws": cmp_raws,
             }
+            if probs:
+                out_rec["probs"] = probs
+            if refused_keys:
+                out_rec["refused_keys"] = refused_keys
+            return out_rec
 
         new_results = await asyncio.gather(*(judge_one(it) for it in pending_items))
         new_by_index = {int(r["index"]): r for r in new_results}
-        results = [existing_by_index[int(it["index"])] if int(it["index"]) in existing_by_index else new_by_index[int(it["index"])] for it in main_items]
+        results = [
+            existing_by_index[int(it["index"])] if int(it["index"]) in existing_by_index else new_by_index[int(it["index"])]
+            for it in main_items
+        ]
 
     p_scores = [r["total_score"] for r in results if r["tag"] == "P-Level"]
     c_scores = [r["total_score"] for r in results if r["tag"] != "P-Level"]
@@ -449,6 +418,7 @@ async def score_all(args: argparse.Namespace) -> dict[str, Any]:
         "num_p_level": len(p_scores),
         "num_c_level": len(c_scores),
         "num_errors": sum(1 for r in results if "error" in r),
+        "num_refusals": usage_stats["refusals"],
         "overall_acc": sum(all_scores) / max(len(all_scores), 1),
         "p_level_acc": sum(p_scores) / max(len(p_scores), 1),
         "c_level_acc": sum(c_scores) / max(len(c_scores), 1),
@@ -475,13 +445,24 @@ def main() -> None:
         "--dataset-glob",
         default="/home/zfs01/xiangch/datasets/eval/MM-IFEval-500-lite/data/mmifeval_qwen3_zs/*.parquet",
     )
-    ap.add_argument("--judge-base-url", default=os.getenv("MM_IFEVAL_JUDGE_BASE_URL", "https://api.deepseek.com/v1"))
-    ap.add_argument("--judge-api-key", default=os.getenv("MM_IFEVAL_JUDGE_API_KEY", ""))
-    ap.add_argument("--judge-model", default=os.getenv("MM_IFEVAL_JUDGE_MODEL", "deepseek-flash"))
+    ap.add_argument(
+        "--judge-base-url",
+        default="https://openrouter.ai/api/alpha/decisions",
+    )
+    ap.add_argument(
+        "--judge-api-key",
+        default=os.getenv("OPENROUTER_API_KEY", ""),
+    )
+    ap.add_argument(
+        "--judge-model",
+        default="google/gemini-decision-1",
+    )
     ap.add_argument("--concurrency", type=int, default=16)
     ap.add_argument("--resume", action="store_true", help="Skip items without errors in existing details jsonl")
     ap.add_argument("--output-dir", required=True)
     args = ap.parse_args()
+    if not args.judge_api_key:
+        raise SystemExit("ERROR: --judge-api-key (or OPENROUTER_API_KEY) is required")
     asyncio.run(score_all(args))
 
 

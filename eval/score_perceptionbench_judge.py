@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""Official MoonshotAI/PerceptionBench Stage-2 LLM-as-a-Judge Scorer.
+"""Official MoonshotAI/PerceptionBench Stage-2 Judge Scorer (OpenRouter Decisions API).
 
 Reads ``samples_vero_perceptionbench*.jsonl`` produced by ``lmms-eval --log_samples``,
 strips ``<think>...</think>`` reasoning blocks, and grades each prediction against
-its reference answer using the official ``MoonshotAI/PerceptionBench`` teacher-grading
-prompt (``eval/third_party/perceptionbench/judge_prompt.txt``).
-
-Default judge matches the project's DeepSeek API configuration (``deepseek-flash``,
-``https://api.deepseek.com/v1``, ``reasoning_effort="low"``, default temperature).
+its reference answer via OpenRouter Decisions API (``google/gemini-decision-1``,
+``https://openrouter.ai/api/alpha/decisions``, 0 output tokens).
 """
 
 from __future__ import annotations
@@ -28,8 +25,16 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "eval" / "lmms_tasks"))
 
 from common import strip_thinking  # noqa: E402
+from score_mm_ifeval_judge import _record_usage, call_decision, extract_noul_prob  # noqa: E402
 
-JUDGE_TEMPLATE_PATH = REPO_ROOT / "eval" / "third_party" / "perceptionbench" / "judge_prompt.txt"
+DECISION_INSTRUCTIONS = (
+    "Grade the student's answer against the reference answer based on the question. "
+    "Rules: "
+    "(1) Judge solely by whether the student's final result matches the reference answer (focusing on the final answer after phrases like 'Final answer:'); correct solution steps with a wrong final answer must be judged False. "
+    "(2) For multiple-choice questions, if the student's selected option differs from the reference option, judge False. "
+    "(3) If there are multiple sub-questions or multiple answers, all must match without extra wrong answers. "
+    "(4) For numerical answers, integers or values with <= 4 sig figs must match exactly (others within 4 sig figs), and equivalent algebraic forms are acceptable."
+)
 
 
 def normalize_escape(s: str) -> str:
@@ -38,23 +43,6 @@ def normalize_escape(s: str) -> str:
     s = re.sub(rf"\\+[{wl}]", r"\\\\" + " ", s)
     s = re.sub(rf"\\+(?![{wl}])", r"\\", s)
     return re.sub(r"\\+n", "\n", s)
-
-
-def decode_judge(resp: str) -> tuple[bool, str, bool]:
-    """Return (is_correct, reason, parsed_ok)."""
-    text = str(resp or "").strip()
-    if "[reason]" not in text or "[judge]" not in text:
-        return False, "No [reason] or [judge] in output", False
-    reason = text.split("[judge]", 1)[0].split("[reason]")[-1].strip()
-    verdict = text.split("[judge]", 1)[-1].strip().lower()
-    if "true" in verdict and "false" not in verdict:
-        return True, reason[:240], True
-    if "false" in verdict and "true" not in verdict:
-        return False, reason[:240], True
-    m = re.search(r"\b(true|false)\b", verdict)
-    if m:
-        return m.group(1) == "true", reason[:240], True
-    return False, f"Unparseable verdict: {verdict[:80]}", False
 
 
 def load_samples(
@@ -109,50 +97,24 @@ def load_samples(
     return items
 
 
-async def call_judge(
-    session: aiohttp.ClientSession,
-    sem: asyncio.Semaphore,
-    base_url: str,
-    api_key: str,
-    model: str,
-    prompt: str,
-    max_tokens: int = 4096,
-    retries: int = 4,
-) -> str:
-    payload: dict[str, Any] = {
-        "model": model,
-        "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": max_tokens,
-    }
-    if "deepseek" in base_url.lower() or "deepseek" in model.lower():
-        payload["reasoning_effort"] = "low"
-
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    url = base_url.rstrip("/") + "/chat/completions"
-
-    last_err: Exception | None = None
-    for attempt in range(retries):
-        try:
-            async with sem:
-                async with session.post(url, json=payload, headers=headers) as resp:
-                    if resp.status != 200:
-                        txt = await resp.text()
-                        raise RuntimeError(f"HTTP {resp.status}: {txt[:300]}")
-                    data = await resp.json()
-                    msg = data["choices"][0]["message"]["content"] or ""
-                    post, _ = strip_thinking(msg)
-                    return post.strip()
-        except Exception as exc:
-            last_err = exc
-            await asyncio.sleep(1.5 * (attempt + 1))
-    raise RuntimeError(f"Judge call failed after {retries} retries: {type(last_err).__name__}: {last_err}")
-
-
 async def score_all(args: argparse.Namespace) -> dict[str, Any]:
-    template = Path(args.judge_prompt).read_text(encoding="utf-8")
     items = load_samples(args.samples_jsonl)
-    print(f"[perceptionbench_judge] Loaded {len(items)} items from {args.samples_jsonl}", flush=True)
+    print(
+        f"[perceptionbench_judge] Loaded {len(items)} items from {args.samples_jsonl} "
+        f"(model={args.judge_model})",
+        flush=True,
+    )
 
+    usage_stats: dict[str, Any] = {
+        "api_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "cached_tokens": 0,
+        "reasoning_tokens": 0,
+        "refusals": 0,
+        "cost_usd": 0.0,
+    }
     sem = asyncio.Semaphore(args.concurrency)
     timeout = aiohttp.ClientTimeout(total=180)
     connector = aiohttp.TCPConnector(limit=args.concurrency * 2)
@@ -169,34 +131,35 @@ async def score_all(args: argparse.Namespace) -> dict[str, Any]:
                     "judge_raw": "",
                 }
 
-            prompt = (
-                template.replace("{problem}", normalize_escape(item["problem"]).strip())
-                .replace("{reference_answer}", normalize_escape(item["reference_answer"]).strip())
-                .replace("{assistant_answer}", normalize_escape(pred).strip())
+            state = (
+                f"========== [Question] ==========\n{normalize_escape(item['problem']).strip()}\n"
+                f"========== [Student Answer] ==========\n{normalize_escape(pred).strip()}\n"
+                f"========== [Reference Answer] ==========\n{normalize_escape(item['reference_answer']).strip()}"
             )
-
-            raw = ""
-            ok, reason, parsed_ok = False, "", False
-            for _ in range(3):
-                raw = await call_judge(
-                    session,
-                    sem,
-                    args.judge_base_url,
-                    args.judge_api_key,
-                    args.judge_model,
-                    prompt,
-                    max_tokens=args.max_tokens,
-                )
-                ok, reason, parsed_ok = decode_judge(raw)
-                if parsed_ok:
-                    break
-
+            questions = {
+                "is_correct": {
+                    "type": "noul",
+                    "instructions": DECISION_INSTRUCTIONS,
+                    "criteria": {
+                        "true": "The student's final answer matches or is equivalent to the reference answer.",
+                        "false": "The student's final answer differs from, contradicts, misses parts of, or adds wrong options to the reference answer.",
+                    },
+                }
+            }
+            ans = await call_decision(
+                session, sem, args.judge_base_url, args.judge_api_key, args.judge_model, state, questions, usage_stats=usage_stats
+            )
+            prob, is_refusal = extract_noul_prob(
+                ans, "is_correct", usage_stats=usage_stats, context=f"perceptionbench idx={item['index']}"
+            )
+            ok = (not is_refusal) and (prob >= 0.5)
             return {
                 **item,
                 "judge_result": 1 if ok else 0,
-                "judge_reason": reason,
-                "judge_parsed_ok": parsed_ok,
-                "judge_raw": raw,
+                "judge_prob": prob,
+                "judge_reason": "decision_refusal" if is_refusal else f"decision_noul={prob:.4f}",
+                "judge_parsed_ok": not is_refusal,
+                "judge_raw": ans,
             }
 
         results = await asyncio.gather(*(judge_one(it) for it in items))
@@ -218,7 +181,9 @@ async def score_all(args: argparse.Namespace) -> dict[str, Any]:
         "overall_acc": sum(cor.values()) / total_n,
         "per_category": {cat: cor[cat] / max(tot[cat], 1) for cat in sorted(tot)},
         "per_category_counts": {cat: {"correct": cor[cat], "total": tot[cat]} for cat in sorted(tot)},
+        "num_refusals": usage_stats["refusals"],
         "num_parse_fallbacks": parse_fallbacks,
+        "token_usage": usage_stats,
     }
 
     out_dir = Path(args.output_dir)
@@ -235,27 +200,23 @@ async def score_all(args: argparse.Namespace) -> dict[str, Any]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--samples-jsonl", required=True, help="Path to lmms-eval samples_vero_perceptionbench*.jsonl")
-    ap.add_argument("--judge-prompt", default=str(JUDGE_TEMPLATE_PATH))
     ap.add_argument(
         "--judge-base-url",
-        default=os.getenv("PERCEPTION_BENCH_JUDGE_BASE_URL")
-        or os.getenv("MM_IFEVAL_JUDGE_BASE_URL")
-        or "https://api.deepseek.com/v1",
+        default="https://openrouter.ai/api/alpha/decisions",
     )
     ap.add_argument(
         "--judge-api-key",
-        default=os.getenv("PERCEPTION_BENCH_JUDGE_API_KEY") or os.getenv("MM_IFEVAL_JUDGE_API_KEY") or "",
+        default=os.getenv("OPENROUTER_API_KEY", ""),
     )
     ap.add_argument(
         "--judge-model",
-        default=os.getenv("PERCEPTION_BENCH_JUDGE_MODEL") or os.getenv("MM_IFEVAL_JUDGE_MODEL") or "deepseek-flash",
+        default="google/gemini-decision-1",
     )
     ap.add_argument("--concurrency", type=int, default=16)
-    ap.add_argument("--max-tokens", type=int, default=4096)
     ap.add_argument("--output-dir", required=True)
     args = ap.parse_args()
     if not args.judge_api_key:
-        raise SystemExit("ERROR: --judge-api-key (or PERCEPTION_BENCH_JUDGE_API_KEY / MM_IFEVAL_JUDGE_API_KEY) is required")
+        raise SystemExit("ERROR: --judge-api-key (or OPENROUTER_API_KEY) is required")
     asyncio.run(score_all(args))
 
 

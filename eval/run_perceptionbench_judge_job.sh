@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Score an lmms-eval samples_vero_perceptionbench*.jsonl file using the official PerceptionBench
-# LLM-as-a-Judge prompt with DeepSeek API (`deepseek-flash`, no GPU needed), reading credentials
-# from $ZFS_USER_ROOT/.secrets/deepseek_judge.env or environment variables.
+# Judge via OpenRouter Decisions API (`google/gemini-decision-1`, 0 output tokens, no GPU needed),
+# reading credentials from $ZFS_USER_ROOT/.env (`OPENROUTER_API_KEY`) or environment variables.
 set -euo pipefail
 
 this_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,17 +11,19 @@ vero_dir="$code_root/cluster_env/vero-multidomain"
 source "$vero_dir/activate.sh"
 LMMS_PY="${LMMS_EVAL_VENV:-$ZFS_USER_ROOT/envs/lmms-eval}/bin/python"
 
-if [[ -f "$ZFS_USER_ROOT/.secrets/deepseek_judge.env" ]]; then
+if [[ -f "$ZFS_USER_ROOT/.env" ]]; then
+  set -a
   # shellcheck disable=SC1091
-  source "$ZFS_USER_ROOT/.secrets/deepseek_judge.env"
+  source "$ZFS_USER_ROOT/.env"
+  set +a
 fi
 
 SAMPLES_JSONL="${SAMPLES_JSONL:?SAMPLES_JSONL must point to samples_vero_perceptionbench*.jsonl}"
 OUT_DIR="${OUT_DIR:-$(dirname "$SAMPLES_JSONL")/perceptionbench_judge}"
-JUDGE_BASE_URL="${PERCEPTION_BENCH_JUDGE_BASE_URL:-${MM_IFEVAL_JUDGE_BASE_URL:-https://api.deepseek.com/v1}}"
-JUDGE_API_KEY="${PERCEPTION_BENCH_JUDGE_API_KEY:-${MM_IFEVAL_JUDGE_API_KEY:?MM_IFEVAL_JUDGE_API_KEY must be set}}"
-JUDGE_MODEL="${PERCEPTION_BENCH_JUDGE_MODEL:-${MM_IFEVAL_JUDGE_MODEL:-deepseek-flash}}"
-JUDGE_CONCURRENCY="${PERCEPTION_BENCH_JUDGE_CONCURRENCY:-${MM_IFEVAL_JUDGE_CONCURRENCY:-16}}"
+JUDGE_BASE_URL="${OPENROUTER_DECISIONS_URL:-https://openrouter.ai/api/alpha/decisions}"
+JUDGE_API_KEY="${OPENROUTER_API_KEY:?OPENROUTER_API_KEY must be set}"
+JUDGE_MODEL="${OPENROUTER_JUDGE_MODEL:-google/gemini-decision-1}"
+JUDGE_CONCURRENCY="${JUDGE_CONCURRENCY:-16}"
 
 mkdir -p "$OUT_DIR"
 

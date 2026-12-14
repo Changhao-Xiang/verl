@@ -8,8 +8,8 @@ Covers 891 questions across three atomic visual perception subtasks:
 Interleaves up to 6 images at exact ``<|image_N|>`` placeholder positions matching
 official ``MoonshotAI/PerceptionBench/eval/eval.py``. Stage 1 logs a fast deterministic
 rule/math_verify fallback score (``rule_acc`` and per-subtask rule accuracies); Stage 2
-official LLM-as-a-Judge grading runs via ``eval/score_perceptionbench_judge.py``
-(default: ``deepseek-flash``).
+official Judge grading runs via ``eval/score_perceptionbench_judge.py``
+(OpenRouter ``google/gemini-decision-1`` Decisions API).
 """
 
 from __future__ import annotations

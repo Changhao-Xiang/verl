@@ -312,25 +312,31 @@ else
     "$@"
 fi
 
-# Automatically run Stage-2 LLM/VLM judges (default: official deepseek-flash API) if samples exist.
+# Automatically run Stage-2 judges (OpenRouter google/gemini-decision-1) if samples exist.
 # Non-fatal when external API is unreachable on headless cluster nodes (can be run locally afterwards).
-if [[ -f "$ZFS_USER_ROOT/.secrets/deepseek_judge.env" ]]; then
+if [[ -f "$ZFS_USER_ROOT/.env" ]]; then
+  set -a
   # shellcheck disable=SC1091
-  source "$ZFS_USER_ROOT/.secrets/deepseek_judge.env"
+  source "$ZFS_USER_ROOT/.env"
+  set +a
 fi
+JUDGE_BASE_URL="${OPENROUTER_DECISIONS_URL:-https://openrouter.ai/api/alpha/decisions}"
+JUDGE_MODEL="${OPENROUTER_JUDGE_MODEL:-google/gemini-decision-1}"
+JUDGE_CONC="${JUDGE_CONCURRENCY:-16}"
+
 MM_SAMPLES="$(ls -t \
   "$EVAL_OUT_DIR"/by_task/vero_mm_ifeval/*/*samples_vero_mm_ifeval*.jsonl \
   "$EVAL_OUT_DIR"/*/*samples_vero_mm_ifeval*.jsonl \
   "$EVAL_OUT_DIR"/*samples_vero_mm_ifeval*.jsonl \
   2>/dev/null | head -n 1 || true)"
-if [[ -n "$MM_SAMPLES" ]] && [[ -n "${MM_IFEVAL_JUDGE_API_KEY:-}" ]]; then
-  echo "[run_lmms_eval_job] Running MM-IFEval Stage-2 judge (${MM_IFEVAL_JUDGE_MODEL:-deepseek-flash}) on $MM_SAMPLES"
+if [[ -n "$MM_SAMPLES" ]] && [[ -n "${OPENROUTER_API_KEY:-}" ]]; then
+  echo "[run_lmms_eval_job] Running MM-IFEval Stage-2 judge ($JUDGE_MODEL) on $MM_SAMPLES"
   "$LMMS_PY" "$this_dir/score_mm_ifeval_judge.py" \
     --samples-jsonl "$MM_SAMPLES" \
-    --judge-base-url "${MM_IFEVAL_JUDGE_BASE_URL:-https://api.deepseek.com/v1}" \
-    --judge-api-key "$MM_IFEVAL_JUDGE_API_KEY" \
-    --judge-model "${MM_IFEVAL_JUDGE_MODEL:-deepseek-flash}" \
-    --concurrency "${MM_IFEVAL_JUDGE_CONCURRENCY:-16}" \
+    --judge-base-url "$JUDGE_BASE_URL" \
+    --judge-api-key "$OPENROUTER_API_KEY" \
+    --judge-model "$JUDGE_MODEL" \
+    --concurrency "$JUDGE_CONC" \
     --output-dir "$(dirname "$MM_SAMPLES")/mm_ifeval_judge" \
     || echo "[run_lmms_eval_job] WARN: MM-IFEval Stage-2 judge failed (e.g., no outbound API on GPU node); samples saved at $MM_SAMPLES" >&2
 fi
@@ -340,18 +346,14 @@ PB_SAMPLES="$(ls -t \
   "$EVAL_OUT_DIR"/*/*samples_vero_perceptionbench*.jsonl \
   "$EVAL_OUT_DIR"/*samples_vero_perceptionbench*.jsonl \
   2>/dev/null | head -n 1 || true)"
-PB_API_KEY="${PERCEPTION_BENCH_JUDGE_API_KEY:-${MM_IFEVAL_JUDGE_API_KEY:-}}"
-if [[ -n "$PB_SAMPLES" ]] && [[ -n "$PB_API_KEY" ]]; then
-  PB_MODEL="${PERCEPTION_BENCH_JUDGE_MODEL:-${MM_IFEVAL_JUDGE_MODEL:-deepseek-flash}}"
-  PB_BASE_URL="${PERCEPTION_BENCH_JUDGE_BASE_URL:-${MM_IFEVAL_JUDGE_BASE_URL:-https://api.deepseek.com/v1}}"
-  PB_CONC="${PERCEPTION_BENCH_JUDGE_CONCURRENCY:-${MM_IFEVAL_JUDGE_CONCURRENCY:-16}}"
-  echo "[run_lmms_eval_job] Running PerceptionBench Stage-2 judge ($PB_MODEL) on $PB_SAMPLES"
+if [[ -n "$PB_SAMPLES" ]] && [[ -n "${OPENROUTER_API_KEY:-}" ]]; then
+  echo "[run_lmms_eval_job] Running PerceptionBench Stage-2 judge ($JUDGE_MODEL) on $PB_SAMPLES"
   "$LMMS_PY" "$this_dir/score_perceptionbench_judge.py" \
     --samples-jsonl "$PB_SAMPLES" \
-    --judge-base-url "$PB_BASE_URL" \
-    --judge-api-key "$PB_API_KEY" \
-    --judge-model "$PB_MODEL" \
-    --concurrency "$PB_CONC" \
+    --judge-base-url "$JUDGE_BASE_URL" \
+    --judge-api-key "$OPENROUTER_API_KEY" \
+    --judge-model "$JUDGE_MODEL" \
+    --concurrency "$JUDGE_CONC" \
     --output-dir "$(dirname "$PB_SAMPLES")/perceptionbench_judge" \
     || echo "[run_lmms_eval_job] WARN: PerceptionBench Stage-2 judge failed (e.g., no outbound API on GPU node); samples saved at $PB_SAMPLES" >&2
 fi

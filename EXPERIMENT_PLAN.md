@@ -27,10 +27,9 @@
 * **统一评测协议（`lmms-eval` + Thinking Proxy，[run_lmms_eval_job.sh](./eval/run_lmms_eval_job.sh)）**：
   * 推理参数：官方 Thinking Mode 推荐参数（`enable_thinking=True`, `temperature=1.0`, `top_p=0.95`, `top_k=20`, `min_p=0.0`, `presence_penalty=1.5`, `repetition_penalty=1.0`, `max_tokens=16384`, `max_model_len=24576`, `LIMIT_MM_PER_PROMPT='{"image": 8, "video": 0}'`）
   * **In-Domain**：`vero_mix_val`（438 条：`counting` 100 / `stem` 174 / `captioning_IF` 164）
-  * **Visual Perception OOD**：`CountQA`（`vero_countqa`）、`PerceptionBench-3`（`vero_perceptionbench`，替换原 `HR-Bench-4K`，共 891 题 = `fine_grained_recognition_error` 290 + `hallucination` 271 + `visual_counting_error` 330，支持多图交错输入，Stage-2 采用 [score_perceptionbench_judge.py](./eval/score_perceptionbench_judge.py) + 官方 `judge_prompt.txt` 与 `deepseek-flash` API 裁判，`reasoning_effort="low"`、官方默认温度）、`ZoomBench`（`vero_zoombench`）
+  * **Visual Perception OOD**：`CountQA`（`vero_countqa`）、`PerceptionBench-3`（`vero_perceptionbench`，替换原 `HR-Bench-4K`，共 891 题 = `fine_grained_recognition_error` 290 + `hallucination` 271 + `visual_counting_error` 330，支持多图交错输入，Stage-2 默认采用 [score_perceptionbench_judge.py](./eval/score_perceptionbench_judge.py) + OpenRouter `google/gemini-decision-1` Decisions API 裁判）、`ZoomBench`（`vero_zoombench`）
   * **Visual Reasoning (STEM) OOD**：`MathVision-testmini`（`vero_mathvision_testmini`）、`MathVista-testmini`（`vero_mathvista_testmini`）、`MMMU-Pro`（`standard-10` + `vision`）
-  * **Instruction Following OOD**：`IFBench`（`vero_ifbench`，300 题，58 类官方 OOD 程序化约束）、`MM-IFEval-500-lite`（`vero_mm_ifeval`，500 题 = 296 main [79 P-Level + 217 C-Level] + 204 aux_cmp_gpt；内置规则打分 + [score_mm_ifeval_judge.py](./eval/score_mm_ifeval_judge.py) 官方 `deepseek-flash` API 裁判，`reasoning_effort="low"`、官方默认温度）
-  * **通用辅助**：`MMStar`（`vero_mmstar`，1,500 题）
+  * **Instruction Following OOD**：`IFBench`（`vero_ifbench`，300 题，58 类官方 OOD 程序化约束）、`MM-IFEval-500-lite`（`vero_mm_ifeval`，500 题 = 296 main [79 P-Level + 217 C-Level] + 204 aux_cmp_gpt；内置规则打分 + [score_mm_ifeval_judge.py](./eval/score_mm_ifeval_judge.py) OpenRouter `google/gemini-decision-1` Decisions API 裁判）
 
 ---
 
@@ -154,7 +153,7 @@
 | Method | Model / Exp | `val/P` | `val/R` | `val/IF` | `CountQA` | `PerceptionBench-3` | `ZoomBench` | `MathVision` | `MathVista` | `MMMU-Pro (Std/Vis)` | `IFBench` | `MM-IFEval` | Total GPU-h |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **Base (262k px 参考)** | `Qwen3.5-4B` *(512px)* | 72.00 | 70.11 | 55.90 | 30.63 | *(HR4K: 61.62)* | 37.51 | 49.01 | 80.20 | 57.92 / 42.54 | 60.00 | 72.76 *(P:50.63/C:80.81)* | 0 |
-| **Base (16M px 正式)** | `Qwen3.5-4B` *(16M)* | 78.00 | 69.54 | 55.16 | 44.11 | 28.96 *(F:33.79/H:28.04/C:25.45)* | 51.12 | 49.67 | 80.20 | 59.94 / 58.27 | 60.00 | 76.79 *(P:65.82/C:80.78)* | 0 |
+| **Base (16M px 正式)** | `Qwen3.5-4B` *(16M)* | 78.00 | 69.54 | 55.16 | 44.11 | 28.17 *(F:33.45/H:26.20/C:25.15)* | 51.12 | 49.67 | 80.20 | 59.94 / 58.27 | 60.00 | 78.98 *(P:73.42/C:81.00)* | 0 |
 | **Expert (P)** | `expert-perception` | — | — | — | — | — | — | — | — | — | — | — | — |
 | **Expert (R)** | `expert-reasoning` | — | — | — | — | — | — | — | — | — | — | — | — |
 | **Expert (IF)** | `expert-if` | — | — | — | — | — | — | — | — | — | — | — | — |
@@ -168,27 +167,17 @@
 ## 5. 进展日志（Progress Log）
 
 * **2026-12-14**
-  * `mixed-rl-grpo-seqmean-kl1e2-qwen35-4b-n4-8k` 在 Step 20→40→60 持续稳健涨点并保存下迄今最强峰值 `global_step_60`（ID：`pixmo 91.20%`、`wemath_std 88.92%`、`wemath_pro 75.29%`、`mmif 68.62%`；OOD：**`ZoomBench 51.45%`**、**`MathVision 54.93%`**、**`MM-IFEval P 68.35% / C_rule 76.94%`**），但在 Step 63 再次突发熵爆炸（`ent 0.50→0.92→4.16`、`kl_loss→2.07`、`grad_norm→44.2`、`ppo_kl` 单步暴增 60×），Step 80 验证全线崩盘。
-  * 定位深层诱因并完成四项协同加固（`743d146d` + `39d4ceed`）：① **纯 On-Policy**（`ppo_mini_batch_size=64` 对齐 `train_batch_size=64`）；② **对齐 `verl` 官方 Qwen3.5 推理配置**（`enable_prefix_caching=False` 避免 GatedDeltaNet mamba prefix cache 误差、`top_p=1.0, top_k=-1` 无截断采样）；③ **开启 `calculate_log_probs=True` + Decoupled Token-Level Rollout TIS**（`rollout_is=token, rollout_is_threshold=2.0, bypass_mode=False`）实时监控并截断 vLLM↔FSDP2 GatedDeltaNet 失配；④ **KL 切为 `k3+`**（前向保持无偏 `k3` 监控、反向直通精确 Reverse KL `k2` 梯度，消除 `k3` Forward KL 特性与 `+10` clamp 零梯度死区）；⑤ **在线验证参数 `val_kwargs` 对齐官方高分 Base 评测**（`temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=1.5, repetition_penalty=1.0`）。已停止崩溃任务并从头在 `a6000-6` 启动 `mixed-rl-grpo-onpol-tis-k3p-qwen35-4b-n4-8k`（`mixed-rl-grpo-onpol-tis-k3p-20261214-121147-8221b364`）。
+  * **离线裁判统一为 OpenRouter `google/gemini-decision-1`**（Decisions API，0 output tokens，移除 `deepseek-flash` 配置）：`16M Base` 上 `MM-IFEval` = **`78.98%`**（`P 73.42% / C 81.00%`，\$0.077 / 1.5 min），`PerceptionBench-3` = **`28.17%`**（`FGR 33.45% / Hallu 26.20% / Count 25.15%`，\$0.30 / 35s），已更新总表及 `eval/` 脚本。
+  * **16M Base 全量基线 10 项出齐**（`l40s-1` 2×L40S，0 报错）：相比 262k px，高分辨率感知项显著提升（`ZoomBench 37.51%→51.12%`、`CountQA 30.63%→44.11%`、`MMMU-Pro vision 42.54%→58.27%`、`MM-IFEval 72.76%→78.98%`）。
+  * **Mixed RL 稳定性加固并重启**：`seq-mean + kl=0.01` 在 Step 60 达迄今最强峰值（`ZoomBench 51.45%`、`MathVision 54.93%`、`MM-IFEval P 68.35% / C_rule 76.94%`，已存 `global_step_60`），但 Step 63 再次熵爆炸；定位并实施四项加固（`743d146d` + `39d4ceed`：纯 On-Policy `mini=64`、官方 Qwen3.5 推理对齐 `prefix_cache=False / top_p=1.0 / top_k=-1`、Token-Level Rollout TIS `threshold=2.0`、`k3+` Reverse KL、以及 `val_kwargs` 对齐官方 Thinking 参数），已在 `a6000-6` 启动 `mixed-rl-grpo-onpol-tis-k3p-qwen35-4b-n4-8k`。
 * **2026-12-13**
-  * 定位出连续两版 GRPO（`KL=off` @ Step 32 与 `KL=0.001` @ Step 25）发生指数级熵爆炸（`ent: 0.32 → 2.40`, `gn → 2.40`）的**真正数学根因**：在 `loss_agg_mode=token-mean` 下，三域中错样本平均长度是正确样本的 **3.75×**（16.9k vs 4.5k chars），导致每步 token 加权净 advantage 持续为负（`adv_mean = -0.06 ~ -0.10`, `pg_loss = +0.06 ~ +0.11`），持续压低高概率 token 充当“正熵泵”，且 `kl=0.001` 约束过弱（同时 `token-mean` 还会让短回复的 `counting` 域梯度权重比 `stem`/`IF` 低 4.5×）。已在 `a6000-6` 停掉 `kl=0.001`（保留更优的 `global_step_20`：`ZoomBench 51.45%`, `MathVision 49.01%`, `MM-IFEval P 60.76%`），切为原版 GRPO 的 **`loss_agg_mode=seq-mean-token-mean` + `kl_loss_coef=0.01`** 启动正式训练 `mixed-rl-grpo-seqmean-kl1e2-qwen35-4b-n4-8k`。
-  * 无 KL 标准 GRPO（`mixed-rl-grpo-qwen35-4b-n4-8k`）在 Step 20 完成首轮三域 OOD 验证并保存 `global_step_20`（`pixmo 90.40%`、`wemath_std 87.84%`、`wemath_pro 75.40%`、`mmif 63.55%`；OOD：`ZoomBench 50.12%`、`MathVision 46.71%`、`MM-IFEval P 60.76% / C_rule 74.82%`），但在 Step 32 出现明显熵爆炸崩溃（`actor/entropy` 从 `0.326` 单调暴涨至 `2.334`，`grad_norm=2.393`，抽检 `32.jsonl` 出现 LaTeX 乱码、词序崩坏与 12 条多次 `</think>` 泄漏）。按守护策略自动停训释放 4 卡，启用温和 KL（`use_kl_loss=True`, `kl_loss_coef=0.001`, `kl_loss_type=low_var_kl`, `ref.fsdp_config.param_offload=True`）重训新实验 `mixed-rl-grpo-kl1e3-qwen35-4b-n4-8k`。
-* **2026-12-14**
-  * 正式 **16M 原生分辨率**（`max_pixels=16,777,216`，官方 Thinking 16k 参数）全量 9 项多模态 Base 基线评测 `eval-qwen35-4b-base-hr16m-l40s-20261213-141200-46440260`（`l40s-1` 2×L40S，逐任务循环落盘）**100% 完成**（0 报错，全部 `samples_*.jsonl` 落盘）：对比 262k px，高分辨率感知项大幅提升——`ZoomBench` `37.51% → 51.12%`（+13.61%）、`CountQA` `30.63% → 44.11%`（+13.48%）、`MMMU-Pro vision` `42.54% → 58.27%`（+15.73%）、`mix_val/counting` `72.00% → 78.00%`（+6.00%）、`MM-IFEval P-Level rule` `65.82% → 75.95%`（+10.13%）。
-  * Stage-2 `deepseek-flash` 裁判断点续跑全部完成（0 报错），正式 **16M Base 基线全部 10 项出齐**：`PerceptionBench-3` = **`28.96%`**（`FGR 33.79% / Hallu 28.04% / Count 25.45%`，891/891）、`MM-IFEval-500-lite` = **`76.79%`**（`P-Level 65.82%` [+15.19% vs 262k px] / `C-Level 80.78%`，296/296），全部明细已回传 ZFS 并更新总表。
+  * **定位早期 GRPO 熵爆炸数学根因**：`token-mean` 下错样本长度是正确样本的 3.75×，导致净 advantage 持续为负充当正熵泵且 `kl=0.001` 过弱；切换为 `seq-mean-token-mean` + `kl=0.01` 启动训练。
 * **2026-12-12**
-  * Mixed RL 方案收敛为**标准 GRPO（无动态采样、无 KL、对称 clip `[0.2, 0.2]`）+ 纯 `keep` 1:1:1 数据集**（`verl_3domain_vero_balanced_keep`，每域严格 1,855 条 `nz_var` 样本、合计 5,565 条，同时导出各单域 parquet 供 Cascaded RL 与 Single-Domain Experts 严格对齐预算）：停止了跑至 Step 8 的动态采样探针实验（观察到连续 reward 的 IF 在动态采样下占实际梯度的 52.7% 导致三域失衡，且 Clip-Higher 导致熵在 7 步内从 `0.34→0.57`），改用 `train_mix_grpo_4gpu.sh` 在 `4090-1` 4 卡启动 2 epochs 正式训练（`save_freq=20`、`test_freq=20`）。
-  * 初版低分辨率（`max_pixels=262,144`）`Qwen3.5-4B` Base 全量 10 项基线评测与 `MM-IFEval-500-lite` 官方 `deepseek-flash` 终评全部完成（`296/296`, 0 报错：`overall=72.76%`, `P-Level=50.63%`, `C-Level=80.81%`；`IFBench=60.00%`；`mix_val=72.00 / 70.11 / 55.90`；`CountQA=30.63%`, `HR-Bench-4K=61.62%`, `ZoomBench=37.51%`, `MathVision=49.01%`, `MathVista=80.20%`, `MMMU-Pro=57.92 / 42.54`），已按口径隔离录入总表。
-  * 正式 **16M 原生分辨率**（`max_pixels=16,777,216`，含 891 题 `vero_perceptionbench`）全量 10 任务 Base 基线评测 `eval-qwen35-4b-base-hr16m-a6000-3-20261211-223928-5da17554` 已在 `a6000-3` GPU 3 满载运行（9,266 条请求，0 报错）。
+  * **Mixed RL 正式配方定型**：放弃动态采样（连续 reward 的 IF 占梯度 52.7% 且 Clip-Higher 抬熵），构建 1:1:1 均衡 `keep` 集 `verl_3domain_vero_balanced_keep`（每域严格 1,855 条，共 5,565 条）并导出各单域分片；完成 262k px Base 参考基线全部 10 项评测。
 * **2026-12-11**
-  * 将离线感知评测中的 `HR-Bench-4K`（800 张 4K 图，均 ~15k visual tokens）替换为 `moonshotai/PerceptionBench` 三个核心原子感知子任务（`vero_perceptionbench`，891 题：`fine_grained_recognition_error` 290 + `hallucination` 271 + `visual_counting_error` 330，单/多图最多 6 图交错输入）；新增 Stage-2 裁判脚本 `eval/score_perceptionbench_judge.py` 与 `eval/run_perceptionbench_judge_job.sh`（复用官方 `judge_prompt.txt` 与 `deepseek-flash` API 配置）；同步将 `run_lmms_eval_job.sh` 默认分辨率统一为 `16,777,216` 并透传至 `serve_qwen35_vllm.sh`。
-  * 明确分辨率口径区分：Phase 0 拒绝采样与初版 Base 离线评测使用 `max_pixels=262,144`；RL 训练、每 20 步在线验证（`mix_val` + `ZoomBench` + `MathVision_testmini` + `MM-IFEval-500-lite` 规则可评子集）及后续正式横向重测统一升级为 `Qwen3.5-4B` 原生上限 **`max_pixels=16,777,216`**（配合 `max_prompt_length=8192`、`max_model_len=16384`），并重建 16M 分辨率训练集与在线 OOD 验证集；Mixed RL 配置定型为 `bsz=64 / gen_bsz=128 / mini=32 / n=4`、关 KL、接入 SwanLab。
-  * Phase 0 4× Thinking 拒绝采样全部完成（36,107 / 36,107，0 报错），导出过滤数据集 `verl_3domain_vero_filtered/`（保留 21,883 条：`counting` 6,568 / `stem` 1,855 / `captioning_IF` 13,460）。
-  * 搭建隔离的 `lmms-eval==0.7.4` 评测环境（`envs/lmms-eval`）及 `eval/` 脚本（`vllm_thinking_proxy.py`、`run_lmms_eval_job.sh` + 9 个离线 ZFS 任务）；修复 `LIMIT_MM_PER_PROMPT` bash 花括号转义 bug 并增加 vLLM 进程早退检测，已提交 `Qwen3.5-4B` Base 基线评测（`max_tokens=16384`，官方 Thinking 参数）。
+  * **评测体系升级与分辨率统一**：用 `PerceptionBench-3`（891 题多图交错）替换 `HR-Bench-4K`；训练、在线验证与正式离线评测统一为 `Qwen3.5-4B` 原生上限 `max_pixels=16,777,216`；搭建隔离 `envs/lmms-eval` 评测套件。
+  * **Phase 0 4× Thinking 拒绝采样完成**：全量 36,107 条 0 报错，导出过滤集 `verl_3domain_vero_filtered/`（保留 21,883 条，60.6%）。
 * **2026-12-10**
-  * 发现并修复关键 Bug：`verl-cu129` 缺少 NLTK `punkt_tab` 导致 `captioning_IF` 中 14 类依赖分句/分词的检查器（9,010+ 约束）静默抛 `LookupError` 归零；已安装 `punkt_tab` 至共享 `envs/verl-cu129/nltk_data` 并在 `activate.sh` 导出 `NLTK_DATA` / `NLTK_DATA_PATH`（修复后 IF 准确率由 `0.456` 恢复至 `0.556`）。
-  * 修复并提交 `8861de37`（post-`</think>` 模板与 reward、全量 36,107 数据构建、`abort` 脏样本拦截、4 卡 `run_rs_job.sh` 封装）；清理服务端旧/异常输出与失败任务快照。
-  * 4× Thinking 拒绝采样任务 `vero-rs4x-qwen35-4b-v2-20261210-141229-9a7dfc2f` 在 `4090-1`（4×4090）稳定运行，截至 18:24 已完成 **9,133 / 36,107（25.3%）**，速率 ~7,740 tok/s，预计 12/11 上午完成。
+  * 修复 `verl-cu129` 缺少 NLTK `punkt_tab` 导致 `captioning_IF` 14 类检查器静默归零的 Bug（IF 准确率 `0.456 → 0.556`），同步配置 `activate.sh`。
 * **2026-12-09**
-  * 完成 `verl` v0.8.0 基座补丁（`f9876437`）、backport FSDP model merger `#7610` / chunked top-k OPD `#6593` / tail-aware top-k KL `#7855`（`e574bd30`）、以及代码快照与服务端 `envs/checkpoints/outputs` 解耦（`884581cc`）。
-  * 使用新版 post-`</think>` `vero_system_prompt.txt` 重建全量三域数据集 `verl_3domain_vero`（36,107 train / 438 val）。
+  * 完成 `verl` v0.8.0 Qwen3.5/OPD/cu129 基座补丁（FSDP merger `#7610`、chunked top-k OPD `#6593`、tail-aware top-k KL `#7855`）、代码与 ZFS 存储解耦，以及 post-`</think>` 全量三域数据集 `verl_3domain_vero` 构建。
