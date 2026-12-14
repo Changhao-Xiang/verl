@@ -69,6 +69,15 @@ export TOKENIZERS_PARALLELISM=false
 export HYDRA_FULL_ERROR=1
 export PYTHONUNBUFFERED=1
 
+# Ensure detached background jobs (SwanLab, API judges) inherit the persistent SSH reverse proxy
+# tunnel on 127.0.0.1:17995 while keeping local vLLM/Ray traffic direct via no_proxy.
+export http_proxy="${http_proxy:-http://127.0.0.1:17995}"
+export https_proxy="${https_proxy:-http://127.0.0.1:17995}"
+export HTTP_PROXY="${HTTP_PROXY:-$http_proxy}"
+export HTTPS_PROXY="${HTTPS_PROXY:-$https_proxy}"
+export no_proxy="${no_proxy:-localhost,127.0.0.1,::1,.nju.edu.cn}"
+export NO_PROXY="${NO_PROXY:-$no_proxy}"
+
 # Single-node safe NCCL flags (avoids host IB/plugin conflicts).
 export NCCL_NET=Socket
 export NCCL_NET_PLUGIN=none

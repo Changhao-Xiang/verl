@@ -15,6 +15,8 @@ MAX_MODEL_LEN="${MAX_MODEL_LEN:-16384}"
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.90}"
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-256}"
 MAX_NUM_BATCHED_TOKENS="${MAX_NUM_BATCHED_TOKENS:-32768}"
+SERVE_MIN_PIXELS="${SERVE_MIN_PIXELS:-65536}"
+SERVE_MAX_PIXELS="${SERVE_MAX_PIXELS:-262144}"
 if [[ -z "${LIMIT_MM_PER_PROMPT:-}" ]]; then
   LIMIT_MM_PER_PROMPT='{"image": 1, "video": 0}'
 fi
@@ -68,7 +70,7 @@ for i in "${!gpu_list[@]}"; do
     --max-num-batched-tokens "$MAX_NUM_BATCHED_TOKENS" \
     --enable-prefix-caching \
     --limit-mm-per-prompt "$LIMIT_MM_PER_PROMPT" \
-    --mm-processor-kwargs '{"size": {"shortest_edge": 65536, "longest_edge": 262144}}' \
+    --mm-processor-kwargs "{\"size\": {\"shortest_edge\": ${SERVE_MIN_PIXELS}, \"longest_edge\": ${SERVE_MAX_PIXELS}}}" \
     "${eager_flag[@]}" \
     "${extra_flags[@]}" \
     > "$log" 2>&1 < /dev/null &
