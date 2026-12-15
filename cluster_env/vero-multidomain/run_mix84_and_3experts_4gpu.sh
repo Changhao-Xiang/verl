@@ -32,6 +32,8 @@ wait_gpus_idle() {
   return 1
 }
 
+STAGE_IDX=0
+
 run_stage() {
   local label="$1"
   local exp_name="$2"
@@ -41,6 +43,8 @@ run_stage() {
   local save_freq="$6"
   local test_freq="$7"
   local done_marker="$8"
+  local sid="s${STAGE_IDX}"
+  STAGE_IDX=$((STAGE_IDX + 1))
 
   if [[ -n "$done_marker" && -d "$done_marker" ]]; then
     echo "[pipeline] [SKIP] $label already completed ($done_marker exists)."
@@ -48,8 +52,10 @@ run_stage() {
   fi
 
   wait_gpus_idle
-  local ray_tmp="$ZFS_USER_ROOT/ray_tmp/r-${exp_name}-$$"
-  local ray_spill="$ZFS_USER_ROOT/ray_tmp/spill-${exp_name}-$$"
+  # Keep Ray temp dir name short (<=7 chars) so AF_UNIX plasma_store socket stays < 107 bytes.
+  local tag="${sid}-$(printf '%04x' $((RANDOM)))"
+  local ray_tmp="$ZFS_USER_ROOT/ray_tmp/$tag"
+  local ray_spill="$ZFS_USER_ROOT/ray_tmp/sp-$tag"
 
   echo "================================================================================"
   echo "[pipeline] [$(date '+%F %T')] STARTING $label: exp=$exp_name subdir=$train_subdir epochs=$epochs steps=$max_steps"
