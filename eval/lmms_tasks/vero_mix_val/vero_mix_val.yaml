@@ -5,6 +5,10 @@ dataset_kwargs:
     test: /home/zfs01/xiangch/datasets/train/Vero-600k/verl_3domain_vero/mix_val/val-*.parquet
 test_split: test
 output_type: generate_until
+# Preserve raw `<think>...</think>` text so reward_vero.compute_score can verify
+# </think> closure and compute format/accuracy identically to RL training.
+reasoning_tags: none
+auto_strip_thinking: false
 doc_to_visual: !function utils.doc_to_visual
 doc_to_text: !function utils.doc_to_text
 doc_to_messages: !function utils.doc_to_messages
