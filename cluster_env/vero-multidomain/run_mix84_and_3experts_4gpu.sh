@@ -78,7 +78,7 @@ run_stage() {
   sleep 10
 }
 
-# Stage 0: Mixed RL exact 1.0 epoch (resume global_step_80 -> global_step_84)
+# Stage 0: Mixed RL exact 1.0 epoch (resume global_step_80 -> global_step_84; no inline val)
 run_stage \
   "Stage 0: Mixed RL 1.0-epoch completion (step 80 -> 84)" \
   "mixed-rl-grpo-onpol-tis-k3p-qwen35-4b-n4-8k" \
@@ -86,10 +86,10 @@ run_stage \
   "1" \
   "84" \
   "84" \
-  "84" \
+  "-1" \
   "$VERL_CKPT_ROOT/mixed-rl-grpo-onpol-tis-k3p-qwen35-4b-n4-8k/global_step_84"
 
-# Stage 1: Single-Domain Expert — Perception (counting_grounding_search, 1 epoch)
+# Stage 1: Single-Domain Expert — Perception (counting_grounding_search, 1 epoch; no inline val)
 run_stage \
   "Stage 1: Single-Domain Expert — Perception (counting_grounding_search)" \
   "expert-perception-onpol-tis-k3p-qwen35-4b-n4-8k" \
@@ -97,10 +97,10 @@ run_stage \
   "1" \
   "null" \
   "14" \
-  "1000" \
+  "-1" \
   ""
 
-# Stage 2: Single-Domain Expert — Reasoning (stem, 1 epoch)
+# Stage 2: Single-Domain Expert — Reasoning (stem, 1 epoch; no inline val)
 run_stage \
   "Stage 2: Single-Domain Expert — Reasoning (stem)" \
   "expert-reasoning-onpol-tis-k3p-qwen35-4b-n4-8k" \
@@ -108,10 +108,10 @@ run_stage \
   "1" \
   "null" \
   "14" \
-  "1000" \
+  "-1" \
   ""
 
-# Stage 3: Single-Domain Expert — Instruction Following (captioning_IF, 1 epoch)
+# Stage 3: Single-Domain Expert — Instruction Following (captioning_IF, 1 epoch; no inline val)
 run_stage \
   "Stage 3: Single-Domain Expert — Instruction Following (captioning_IF)" \
   "expert-if-onpol-tis-k3p-qwen35-4b-n4-8k" \
@@ -119,7 +119,7 @@ run_stage \
   "1" \
   "null" \
   "14" \
-  "1000" \
+  "-1" \
   ""
 
 echo "================================================================================"
