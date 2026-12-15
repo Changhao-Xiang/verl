@@ -1196,8 +1196,28 @@ class FSDPEngineWithLMHead(FSDPEngine):
         else:  # not using rmpad and no ulysses sp
             response_length = tu.get_non_tensor_data(data=micro_batch, key="max_response_length", default=1024)
             if use_fused_kernels:
-                log_probs = output.log_probs[:, -response_length - 1 : -1]
-                entropy = output.entropy[:, -response_length - 1 : -1]  # (bsz, response_length)
+                if pad_mode == DatasetPadMode.NO_PADDING:
+                    cu_seqlens = input_ids.offsets()
+                    seq_lengths = cu_seqlens.diff()
+                    starts = torch.zeros_like(seq_lengths, dtype=torch.int64)
+                    lp = output.log_probs
+                    if lp.shape[0] == 1 and int(seq_lengths[0].item()) == lp.shape[1]:
+                        lp_rmpad = lp.squeeze(0)
+                    else:
+                        lp = torch.nested.narrow(lp, 1, starts, seq_lengths, layout=torch.jagged)
+                        lp_rmpad = torch.cat([t for t in lp.unbind()])
+                    log_probs = torch.nested.nested_tensor_from_jagged(lp_rmpad, cu_seqlens)
+                    if calculate_entropy:
+                        ent = output.entropy
+                        if ent.shape[0] == 1 and int(seq_lengths[0].item()) == ent.shape[1]:
+                            ent_rmpad = ent.squeeze(0)
+                        else:
+                            ent = torch.nested.narrow(ent, 1, starts, seq_lengths, layout=torch.jagged)
+                            ent_rmpad = torch.cat([t for t in ent.unbind()])
+                        entropy = torch.nested.nested_tensor_from_jagged(ent_rmpad, cu_seqlens)
+                else:
+                    log_probs = output.log_probs[:, -response_length - 1 : -1]
+                    entropy = output.entropy[:, -response_length - 1 : -1]  # (bsz, response_length)
 
             else:
                 logits = output.logits  # (bsz, response_length, vocab_size)

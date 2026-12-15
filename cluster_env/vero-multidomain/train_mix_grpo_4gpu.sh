@@ -42,7 +42,9 @@ total_training_steps="${VERO_TOTAL_STEPS:-null}"
 save_freq="${VERO_SAVE_FREQ:-20}"
 test_freq="${VERO_TEST_FREQ:-20}"
 resume_mode="${VERO_RESUME_MODE:-auto}"
-offload_policy="${VERO_OFFLOAD_POLICY:-True}"
+offload_policy="${VERO_OFFLOAD_POLICY:-False}"
+use_fused_kernels="${VERO_USE_FUSED_KERNELS:-True}"
+fused_kernel_backend="${VERO_FUSED_KERNEL_BACKEND:-torch}"
 ckpt_dir="${VERO_CKPT_DIR:-$VERL_CKPT_ROOT/$exp_name}"
 out_dir="${VERO_OUT_DIR:-$VERL_OUTPUT_ROOT/$exp_name}"
 ray_tmp_dir="${VERO_RAY_TMP_DIR:-$ZFS_USER_ROOT/ray_tmp/r-${BASHPID}}"
@@ -69,7 +71,7 @@ print(json.dumps(fs))
 PY
 )"
 
-echo "[train_mix_grpo_4gpu] exp=$exp_name train_subdir=$train_subdir gpus=$CUDA_VISIBLE_DEVICES (n=$ngpus) mini=$ppo_mini_batch_size loss_agg=$loss_agg_mode kl=($use_kl_loss,$kl_loss_coef,$kl_loss_type) tis=($rollout_is,$rollout_is_threshold) epochs=$total_epochs steps=$total_training_steps save=$save_freq test=$test_freq resume=$resume_mode"
+echo "[train_mix_grpo_4gpu] exp=$exp_name train_subdir=$train_subdir gpus=$CUDA_VISIBLE_DEVICES (n=$ngpus) mini=$ppo_mini_batch_size loss_agg=$loss_agg_mode kl=($use_kl_loss,$kl_loss_coef,$kl_loss_type) tis=($rollout_is,$rollout_is_threshold) offload=$offload_policy fused=($use_fused_kernels,$fused_kernel_backend) epochs=$total_epochs steps=$total_training_steps save=$save_freq test=$test_freq resume=$resume_mode"
 echo "[train_mix_grpo_4gpu] data_root=$data_root ood_val_dir=$ood_val_dir"
 echo "[train_mix_grpo_4gpu] ckpt_dir=$ckpt_dir out_dir=$out_dir swanlog=$SWANLAB_LOG_DIR"
 echo "[train_mix_grpo_4gpu] ray_tmp_dir=$ray_tmp_dir ray_spill_dir=$ray_spill_dir"
@@ -114,6 +116,8 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   +data.mm_processor_kwargs.size.longest_edge=16777216 \
   actor_rollout_ref.model.path="$model" \
   actor_rollout_ref.model.use_remove_padding=False \
+  actor_rollout_ref.model.use_fused_kernels="$use_fused_kernels" \
+  actor_rollout_ref.model.fused_kernel_options.impl_backend="$fused_kernel_backend" \
   actor_rollout_ref.model.enable_gradient_checkpointing=True \
   +actor_rollout_ref.model.override_config.attn_implementation=sdpa \
   actor_rollout_ref.actor.strategy=fsdp2 \
