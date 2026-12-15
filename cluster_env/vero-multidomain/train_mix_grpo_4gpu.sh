@@ -42,6 +42,7 @@ total_training_steps="${VERO_TOTAL_STEPS:-null}"
 save_freq="${VERO_SAVE_FREQ:-20}"
 test_freq="${VERO_TEST_FREQ:-20}"
 resume_mode="${VERO_RESUME_MODE:-auto}"
+offload_policy="${VERO_OFFLOAD_POLICY:-True}"
 ckpt_dir="${VERO_CKPT_DIR:-$VERL_CKPT_ROOT/$exp_name}"
 out_dir="${VERO_OUT_DIR:-$VERL_OUTPUT_ROOT/$exp_name}"
 ray_tmp_dir="${VERO_RAY_TMP_DIR:-$ZFS_USER_ROOT/ray_tmp/r-${BASHPID}}"
@@ -133,6 +134,7 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   actor_rollout_ref.actor.use_torch_compile=False \
   actor_rollout_ref.actor.fsdp_config.use_torch_compile=False \
   actor_rollout_ref.actor.fsdp_config.fsdp_size="$ngpus" \
+  actor_rollout_ref.actor.fsdp_config.offload_policy="$offload_policy" \
   actor_rollout_ref.actor.fsdp_config.entropy_from_logits_with_chunking=True \
   actor_rollout_ref.actor.fsdp_config.entropy_checkpointing=True \
   actor_rollout_ref.actor.fsdp_config.param_offload=False \
