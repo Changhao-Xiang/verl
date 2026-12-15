@@ -29,6 +29,7 @@ data_root="${VERO_DATA_ROOT:-$VERL_DATA_ROOT/train/Vero-600k/verl_3domain_vero_b
 ood_val_dir="${VERO_OOD_VAL_DIR:-$VERL_DATA_ROOT/eval/verl_val_ood_3domain}"
 
 exp_name="${VERO_EXPERIMENT_NAME:-mixed-rl-grpo-onpol-tis-k3p-qwen35-4b-n4-8k}"
+train_subdir="${VERO_TRAIN_SUBDIR:-mix_train}"
 use_kl_loss="${VERO_USE_KL_LOSS:-True}"
 kl_loss_coef="${VERO_KL_COEF:-0.01}"
 kl_loss_type="${VERO_KL_TYPE:-k3+}"
@@ -36,6 +37,11 @@ loss_agg_mode="${VERO_LOSS_AGG_MODE:-seq-mean-token-mean}"
 ppo_mini_batch_size="${VERO_MINI_BATCH_SIZE:-64}"
 rollout_is="${VERO_ROLLOUT_IS:-token}"
 rollout_is_threshold="${VERO_ROLLOUT_IS_THRESHOLD:-2.0}"
+total_epochs="${VERO_TOTAL_EPOCHS:-1}"
+total_training_steps="${VERO_TOTAL_STEPS:-null}"
+save_freq="${VERO_SAVE_FREQ:-20}"
+test_freq="${VERO_TEST_FREQ:-20}"
+resume_mode="${VERO_RESUME_MODE:-auto}"
 ckpt_dir="${VERO_CKPT_DIR:-$VERL_CKPT_ROOT/$exp_name}"
 out_dir="${VERO_OUT_DIR:-$VERL_OUTPUT_ROOT/$exp_name}"
 ray_tmp_dir="${VERO_RAY_TMP_DIR:-$ZFS_USER_ROOT/ray_tmp/r-${BASHPID}}"
@@ -47,7 +53,7 @@ export SWANLAB_LOG_DIR="${SWANLAB_LOG_DIR:-$out_dir/swanlog}"
 export SWANLAB_MODE="${SWANLAB_MODE:-cloud}"
 mkdir -p "$SWANLAB_LOG_DIR"
 
-train_files="$("$PYTHON_BIN" -c "import glob, json; fs=sorted(glob.glob('$data_root/mix_train/train-*.parquet')); assert fs, 'No train parquet'; print(json.dumps(fs))")"
+train_files="$("$PYTHON_BIN" -c "import glob, json; fs=sorted(glob.glob('$data_root/$train_subdir/train-*.parquet')); assert fs, 'No train parquet in $data_root/$train_subdir'; print(json.dumps(fs))")"
 val_files="$("$PYTHON_BIN" - "$data_root" "$ood_val_dir" <<'PY'
 import glob, json, os, sys
 data_root, ood_val_dir = sys.argv[1], sys.argv[2]
@@ -62,7 +68,7 @@ print(json.dumps(fs))
 PY
 )"
 
-echo "[train_mix_grpo_4gpu] exp=$exp_name gpus=$CUDA_VISIBLE_DEVICES (n=$ngpus) mini=$ppo_mini_batch_size loss_agg=$loss_agg_mode kl=($use_kl_loss,$kl_loss_coef,$kl_loss_type) tis=($rollout_is,$rollout_is_threshold)"
+echo "[train_mix_grpo_4gpu] exp=$exp_name train_subdir=$train_subdir gpus=$CUDA_VISIBLE_DEVICES (n=$ngpus) mini=$ppo_mini_batch_size loss_agg=$loss_agg_mode kl=($use_kl_loss,$kl_loss_coef,$kl_loss_type) tis=($rollout_is,$rollout_is_threshold) epochs=$total_epochs steps=$total_training_steps save=$save_freq test=$test_freq resume=$resume_mode"
 echo "[train_mix_grpo_4gpu] data_root=$data_root ood_val_dir=$ood_val_dir"
 echo "[train_mix_grpo_4gpu] ckpt_dir=$ckpt_dir out_dir=$out_dir swanlog=$SWANLAB_LOG_DIR"
 echo "[train_mix_grpo_4gpu] ray_tmp_dir=$ray_tmp_dir ray_spill_dir=$ray_spill_dir"
@@ -177,12 +183,12 @@ exec "$PYTHON_BIN" -m verl.trainer.main_ppo \
   trainer.n_gpus_per_node="$ngpus" \
   trainer.nnodes=1 \
   trainer.val_before_train=False \
-  trainer.save_freq=20 \
+  trainer.save_freq="$save_freq" \
   trainer.max_actor_ckpt_to_keep=null \
-  trainer.test_freq=20 \
-  trainer.total_training_steps=null \
-  trainer.total_epochs=2 \
-  trainer.resume_mode=auto \
+  trainer.test_freq="$test_freq" \
+  trainer.total_training_steps="$total_training_steps" \
+  trainer.total_epochs="$total_epochs" \
+  trainer.resume_mode="$resume_mode" \
   trainer.default_local_dir="$ckpt_dir" \
   trainer.rollout_data_dir="$out_dir/rollouts" \
   trainer.validation_data_dir="$out_dir/validation" \
